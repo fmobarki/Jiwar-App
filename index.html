@@ -197,6 +197,15 @@
         .c-free { background: var(--primary-color); }
         .c-emergency { background: var(--success-soft-text); }
         .c-elevator { background: var(--info-blue-text); }
+        .c-plan { background: #8e6bd1; }
+        /* خاصية الجوالات مخفية حاليًا (بطلب المستخدم) — احذف هذا السطر لإعادتها */
+        .phones-feature { display: none !important; }
+        .plan-item { border: 1px solid var(--border-soft); border-radius: var(--radius-field); padding: 10px 12px; margin-bottom: 8px; }
+        .plan-item .head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-weight: 800; }
+        .plan-item .meta { font-size: 12px; font-weight: 600; color: var(--muted-text); margin-top: 4px; line-height: 1.7; }
+        .plan-item .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+        .plan-item .progress { margin-top: 6px; }
+        .plan-short { color: var(--warn-soft-text); font-weight: 700; }
         .hero-detail { font-size: 12px; color: var(--muted-text); }
 
         .month-card .row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -583,6 +592,11 @@
         /* ===== وضع المطّلع: اطلاع فقط ===== */
         body.viewer-mode .editor-only { display: none !important; }
         body.viewer-mode .payment-actions { display: none !important; }
+        /* المطّلع يعرض التقارير على الشاشة فقط: بلا طباعة ولا مشاركة ولا نسخ */
+        body:not(.viewer-mode) .viewer-only { display: none !important; }
+        body.viewer-mode .report-view, body.viewer-mode #plan_report_view { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+        .report-view { display: none; margin-top: 12px; background: #fff; color: #333; border-radius: var(--radius-field); padding: 12px; overflow-x: auto; }
+        @media print { body.viewer-mode * { visibility: hidden !important; } }
         body.viewer-mode #tab_settings > :not(#cloud_account_card):not(#cloud_group_title) { display: none !important; }
         /* ===== بوابة دخول السحابة ===== */
         #cloud_gate {
@@ -837,7 +851,7 @@
         <button type="button" class="btn btn-danger btn-sm" onclick="cleanupDuplicateElevatorPayments()"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg> نظّف التكرار الآن</button>
     </div>
 
-    <div id="backup_reminder_banner" class="no-print banner" style="display:none;">
+    <div id="backup_reminder_banner" class="no-print banner editor-only" style="display:none;">
         <p id="backup_reminder_text"></p>
         <div class="btn-row">
             <button type="button" class="btn btn-primary btn-sm" onclick="shareBackupData()"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> نسخة احتياطية الآن</button>
@@ -963,8 +977,10 @@
                     <span class="c-free" id="home_bar_free" style="width:0%"></span>
                     <span class="c-emergency" id="home_bar_emergency" style="width:0%"></span>
                     <span class="c-elevator" id="home_bar_elevator" style="width:0%"></span>
+                    <span class="c-plan" id="home_bar_plan" style="width:0%"></span>
                 </div>
                 <div class="legend"><span><i class="c-free"></i>متاح</span><span><i class="c-emergency"></i>صندوق الطوارئ</span><span><i class="c-elevator"></i>حصة المصعد</span></div>
+                <div class="legend" id="home_plan_legend" style="display:none;"><span><i class="c-plan"></i>محجوز الصيانة <span id="home_plan_reserved" style="direction:ltr; display:inline-block;">0</span></span></div>
                 <p id="home_draw_note" style="display:none; margin:0; font-size:13px; font-weight:700; color:var(--warn-soft-text); background:var(--warn-soft-bg); border-radius:var(--radius-field); padding:8px 10px;"></p>
             </section>
 
@@ -973,6 +989,12 @@
                 <div class="row" style="margin-top:8px;"><span class="muted" id="home_month_count">—</span><span style="font-weight:700; white-space:nowrap;"><span id="home_month_amount" style="direction:ltr; display:inline-block;">0</span> ر.س</span></div>
                 <div class="progress" aria-hidden="true"><span id="home_month_progress" style="width:0%"></span></div>
                 <button type="button" class="btn btn-primary editor-only" id="home_month_btn" onclick="openCurrentMonthEntry()">سجّل الشهر</button>
+            </section>
+
+            <section class="card" id="home_plan_card" aria-label="خطة الصيانة" style="display:none;">
+                <h2>خطة الصيانة</h2>
+                <div id="home_plan_list"></div>
+                <button type="button" class="btn btn-outline" id="home_plan_open" onclick="openPlanSheet()">الخطة السنوية</button>
             </section>
 
             <section class="stat-grid" aria-label="الأرصدة">
@@ -1044,17 +1066,19 @@
                 <h2>التقرير الشهري</h2>
                 <div class="form-group">
                     <label>اختر الشهر المراد إصدار تقريره التفصيلي:</label>
-                    <select id="report_month_select" onchange="updateReportUnpaidAptsDisplay()"></select>
+                    <select id="report_month_select" onchange="updateReportUnpaidAptsDisplay(); hideReportViews()"></select>
                 </div>
                 <div class="form-group editor-only" style="background:var(--field-bg); padding:10px 12px; border-radius:var(--radius-field);">
                     <label style="color: var(--danger-soft-text); margin-bottom:4px;">الشقق غير المدفوعة لهذا الشهر:</label>
                     <div id="report_unpaid_apts_display" style="font-weight:bold; text-align:center; padding:6px; color:var(--success-soft-text);">—</div>
                 </div>
-                <button class="btn btn-primary" id="btn_generate_pdf" onclick="generatePDFReport()"><svg class="icon" aria-hidden="true"><use href="#i-printer"/></svg> إنشاء التقرير وحفظه PDF</button>
-                <button class="btn btn-whatsapp" id="btn_send_whatsapp" onclick="shareWhatsApp()"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg> إرسال ملخص عبر واتساب</button>
+                <button class="btn btn-primary viewer-only" id="btn_view_report" onclick="showReportOnScreen('month')">عرض التقرير</button>
+                <button class="btn btn-primary editor-only" id="btn_generate_pdf" onclick="generatePDFReport()"><svg class="icon" aria-hidden="true"><use href="#i-printer"/></svg> إنشاء التقرير وحفظه PDF</button>
+                <button class="btn btn-whatsapp editor-only" id="btn_send_whatsapp" onclick="shareWhatsApp()"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg> إرسال ملخص عبر واتساب</button>
                 <button class="btn btn-outline editor-only" id="btn_send_report_reminder" onclick="shareReportUnpaidReminder()"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg> إرسال تذكير سداد لهذا الشهر</button>
-                <div class="editor-only" id="individual_reminder_buttons_container" style="margin-top:8px;"></div>
-                <p class="section-note" style="margin-top:10px;">
+                <div class="editor-only phones-feature" id="individual_reminder_buttons_container" style="margin-top:8px;"></div>
+                <div class="report-view" id="month_report_view"></div>
+                <p class="section-note editor-only" style="margin-top:10px;">
                     "إنشاء التقرير" يفتح نافذة الطباعة لحفظ نسخة PDF على جهازك.
                     "واتساب" يرسل نفس التقرير كرسالة نصية جاهزة.
                 </p>
@@ -1064,13 +1088,27 @@
                 <h2>التقرير السنوي</h2>
                 <div class="form-group">
                     <label>اختر السنة المراد إصدار تقريرها الشامل:</label>
-                    <select id="annual_report_year"></select>
+                    <select id="annual_report_year" onchange="hideReportViews()"></select>
                 </div>
-                <button class="btn btn-primary" id="btn_generate_annual_pdf" onclick="generateAnnualPDFReport()"><svg class="icon" aria-hidden="true"><use href="#i-printer"/></svg> إنشاء التقرير السنوي PDF</button>
-                <button class="btn btn-whatsapp" id="btn_send_annual_whatsapp" onclick="shareAnnualWhatsApp()"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg> إرسال ملخص سنوي عبر واتساب</button>
+                <button class="btn btn-primary viewer-only" id="btn_view_annual_report" onclick="showReportOnScreen('annual')">عرض التقرير</button>
+                <button class="btn btn-primary editor-only" id="btn_generate_annual_pdf" onclick="generateAnnualPDFReport()"><svg class="icon" aria-hidden="true"><use href="#i-printer"/></svg> إنشاء التقرير السنوي PDF</button>
+                <button class="btn btn-whatsapp editor-only" id="btn_send_annual_whatsapp" onclick="shareAnnualWhatsApp()"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg> إرسال ملخص سنوي عبر واتساب</button>
+                <div class="report-view" id="annual_report_view"></div>
                 <p class="section-note" style="margin-top:10px;">
                     يجمع هذا التقرير كل الأشهر المعتمدة لسنة محددة، مع الفائض السنوي (شامل وصافي)، حالة التزام صيانة المصعد، والرصيد الافتتاحي إن وُجد — مناسب للاجتماع السنوي لجمعية الملاك.
                 </p>
+            </div>
+
+            <div class="card no-print" id="plan_report_card">
+                <h2>تقرير الخطط السنوية</h2>
+                <div class="form-group">
+                    <label for="plan_report_year">اختر سنة الخطة:</label>
+                    <select id="plan_report_year" onchange="refreshPlanReport()"></select>
+                </div>
+                <button type="button" class="btn btn-primary" id="btn_show_plan_report" onclick="showPlanReport()">عرض التقرير</button>
+                <button type="button" class="btn btn-outline editor-only" onclick="printPlanReport()">طباعة / حفظ PDF</button>
+                <button type="button" class="btn btn-whatsapp editor-only" onclick="sharePlanWhatsApp()">إرسال ملخص عبر واتساب</button>
+                <div id="plan_report_view" style="display:none; margin-top:12px;"></div>
             </div>
 
             </div>
@@ -1139,7 +1177,7 @@
                 </div>
             </div>
 
-            <div class="card">
+            <div class="card phones-feature">
                 <h2>جوالات ملاك الشقق</h2>
                 <p style="font-size:12px; color:var(--muted-text); margin:0 0 10px 0;">اختياري — لو أضفت رقم شقة معينة، تقدر ترسل له تذكير سداد واتساب مباشر وشخصي من تقرير الشهر، بدل الرسالة العامة.</p>
                 <button type="button" onclick="toggleAptPhoneNumbersSection()" id="btn_toggle_apt_phones" class="btn btn-outline"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg> إضافة / تعديل أرقام الجوالات</button>
@@ -1385,13 +1423,13 @@
     }
 
     async function cloudLoadProfile() {
-        const r = await cloudRequest(`/rest/v1/profiles?select=id,username,role,display_name,disabled&id=eq.${encodeURIComponent(cloudSession.user_id)}`);
+        const r = await cloudRequest(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(cloudSession.user_id)}`);
         if (r.status === 0) return { ok: false, error: 'network' };
         if (!r.ok || !Array.isArray(r.data)) return { ok: false, error: 'unauthorized' };
         const p = r.data[0];
         if (!p) return { ok: false, error: 'no_profile' };
         if (p.disabled) return { ok: false, error: 'disabled' };
-        cloudProfile = { id: p.id, username: p.username, role: p.role, display_name: p.display_name || '' };
+        cloudProfile = { id: p.id, username: p.username, role: p.role, display_name: p.display_name || '', title: p.title || '' };
         cloudStoreSession();
         return { ok: true };
     }
@@ -1558,13 +1596,14 @@
 
     async function cloudPullAll() {
         if (!cloudSession) return { ok: false, error: 'unauthorized' };
-        const [months, apts, payments, settings] = await Promise.all([
+        const [months, apts, payments, settings, tasks] = await Promise.all([
             cloudGet('/rest/v1/months?select=*&order=year.asc'),
             cloudGet('/rest/v1/month_apartments?select=*'),
             cloudGet('/rest/v1/elevator_payments?select=*&order=paid_at.asc'),
-            cloudGet('/rest/v1/building_settings?select=*&id=eq.1')
+            cloudGet('/rest/v1/building_settings?select=*&id=eq.1'),
+            cloudGet('/rest/v1/maintenance_tasks?select=*&order=created_at.asc')
         ]);
-        const failed = [months, apts, payments, settings].find(x => !x.ok);
+        const failed = [months, apts, payments, settings, tasks].find(x => !x.ok);
         if (failed) return { ok: false, error: failed.error };
         if (!settings.rows.length) return { ok: false, error: 'server_error' };
         const aptsByKey = {};
@@ -1573,6 +1612,7 @@
             ok: true,
             months: months.rows.map(r => cloudRowToMonth(r, aptsByKey[`${r.year}|${r.month}`])),
             payments: payments.rows.map(cloudRowToPayment),
+            tasks: tasks.rows.map(cloudRowToTask),
             settings: settings.rows[0]
         };
     }
@@ -1580,12 +1620,13 @@
     // يستبدل النسخة المحلية من بيانات العمارة بما سُحب. لا يلمس الجوالات ولا الأسماء ولا رمز PIN ولا المظهر.
     function cloudApplyPull(pulled, opts) {
         // حماية: سحبة فارغة لا تمسح بيانات محلية موجودة (حالة السحابة الجديدة قبل رفع بيانات الجهاز الرئيسي)
-        if (!(opts && opts.allowEmpty) && !pulled.months.length && !pulled.payments.length
-            && (readHistory().length || readPayments().length)) {
+        if (!(opts && opts.allowEmpty) && !pulled.months.length && !pulled.payments.length && !pulled.tasks.length
+            && (readHistory().length || readPayments().length || readPlanTasks().length)) {
             return { ok: false, error: 'would_erase_local' };
         }
         localStorage.setItem('property_history', JSON.stringify(pulled.months));
         localStorage.setItem('elevator_payments', JSON.stringify(pulled.payments));
+        localStorage.setItem('maintenance_plan', JSON.stringify(pulled.tasks));
         cloudApplySettingsRow(pulled.settings);
         try { localStorage.setItem('cloud_meta', JSON.stringify({ settingsUpdatedAt: pulled.settings.updated_at, pulledAt: Date.now() })); } catch (e) {}
         return { ok: true, months: pulled.months.length, payments: pulled.payments.length };
@@ -1659,6 +1700,60 @@
         const r = await cloudRequest(path, { method: 'DELETE', headers: CLOUD_PREFER_REP });
         if (!r.ok || !Array.isArray(r.data)) return { ok: false, error: cloudDataError(r) };
         if (r.data.length === 0) return { ok: false, error: updatedAt ? 'conflict' : 'not_found' };
+        return { ok: true };
+    }
+
+    // ---- مهام خطة الصيانة ----
+    function cloudTaskToRow(t) {
+        const task = sanitizePlanTask(t);
+        if (!task) return null;
+        const closed = task.status !== 'active';
+        return {
+            id: task.id, name: task.name, cost: task.cost, due_year: task.dueYear, due_month: task.dueMonth,
+            priority: task.priority, status: task.status,
+            start_year: Math.floor(task.startKey / 12), start_month: task.startKey % 12,
+            closed_year: closed ? Math.floor(task.closedKey / 12) : null,
+            closed_month: closed ? task.closedKey % 12 : null,
+            actual: task.status === 'done' ? task.actual : null,
+            log: task.log
+        };
+    }
+
+    function cloudRowToTask(row) {
+        const closed = row.status !== 'active';
+        return {
+            id: row.id, name: row.name, cost: cloudNum(row.cost), dueYear: Number(row.due_year), dueMonth: Number(row.due_month),
+            priority: Number(row.priority), status: row.status,
+            startKey: Number(row.start_year) * 12 + Number(row.start_month),
+            ...(closed ? { closedKey: Number(row.closed_year) * 12 + Number(row.closed_month) } : {}),
+            ...(row.status === 'done' ? { actual: cloudNum(row.actual) } : {}),
+            createdAt: Date.parse(row.created_at) || 0, updatedAt: Date.parse(row.updated_at) || 0,
+            log: Array.isArray(row.log) ? row.log : [], _updatedAt: row.updated_at
+        };
+    }
+
+    async function cloudSaveTask(task, isNew) {
+        if (!cloudIsManager()) return { ok: false, error: 'forbidden' };
+        const row = cloudTaskToRow(task);
+        if (!row) return { ok: false, error: 'invalid_data' };
+        let path = '/rest/v1/maintenance_tasks';
+        if (!isNew) {
+            path += `?id=eq.${encodeURIComponent(row.id)}`;
+            if (task._updatedAt) path += `&updated_at=eq.${encodeURIComponent(task._updatedAt)}`;
+        }
+        const r = await cloudRequest(path, { method: isNew ? 'POST' : 'PATCH', body: row, headers: CLOUD_PREFER_REP });
+        if (!r.ok || !Array.isArray(r.data)) return { ok: false, error: cloudDataError(r) };
+        if (!r.data.length) return { ok: false, error: 'conflict' };
+        return { ok: true, task: cloudRowToTask(r.data[0]) };
+    }
+
+    async function cloudDeleteTask(id, updatedAt) {
+        if (!cloudIsManager()) return { ok: false, error: 'forbidden' };
+        let path = `/rest/v1/maintenance_tasks?id=eq.${encodeURIComponent(id)}`;
+        if (updatedAt) path += `&updated_at=eq.${encodeURIComponent(updatedAt)}`;
+        const r = await cloudRequest(path, { method: 'DELETE', headers: CLOUD_PREFER_REP });
+        if (!r.ok || !Array.isArray(r.data)) return { ok: false, error: cloudDataError(r) };
+        if (!r.data.length) return { ok: false, error: 'conflict' };
         return { ok: true };
     }
 
@@ -1767,7 +1862,8 @@
         return JSON.stringify([
             p.months.map(m => `${m.year}|${m.month}|${m._updatedAt}`),
             p.payments.map(x => `${x.id}|${x._updatedAt}`),
-            p.settings.updated_at
+            p.settings.updated_at,
+            p.tasks.map(x => `${x.id}|${x._updatedAt}`)
         ]);
     }
 
@@ -1849,6 +1945,8 @@
         const cloudByKey = new Map(pulled.months.map(m => [`${m.year}|${m.month}`, m]));
         const localMonths = source ? source.months : readHistory();
         const localPayments = source ? source.payments : readPayments();
+        const localTasks = source ? source.tasks : readPlanTasks();
+        const cloudTaskIds = new Set(pulled.tasks.map(t => t.id));
         const plan = {
             ok: true,
             cloudSettings: pulled.settings,
@@ -1856,6 +1954,7 @@
             cloud: { months: pulled.months.length, payments: pulled.payments.length },
             monthsToUpload: [], monthsSame: [], monthsDifferent: [], monthsInvalid: [], monthsCloudOnly: [],
             paymentsToUpload: [], paymentsExisting: 0, paymentsInvalid: 0,
+            tasksToUpload: localTasks.filter(t => !cloudTaskIds.has(t.id)),
             settingsWillWrite: false, settingsReason: ''
         };
         const localKeys = new Set();
@@ -1918,6 +2017,14 @@
             if (!r.ok || !Array.isArray(r.data)) return fail('payments', cloudDataError(r));
             report.paymentsUploaded += r.data.length;
         }
+        // مهام خطة الصيانة (الموجودة بنفس المعرّف تبقى كما هي)
+        report.tasksUploaded = 0;
+        for (const chunk of cloudChunks(plan.tasksToUpload, 100)) {
+            const rows = chunk.map(cloudTaskToRow).filter(Boolean);
+            const r = await cloudRequest('/rest/v1/maintenance_tasks?on_conflict=id', { method: 'POST', body: rows, headers: { Prefer: 'resolution=ignore-duplicates,return=representation' } });
+            if (!r.ok || !Array.isArray(r.data)) return fail('tasks', cloudDataError(r));
+            report.tasksUploaded += r.data.length;
+        }
         // 4) الإعدادات
         if (plan.settingsWillWrite) {
             try { localStorage.setItem('cloud_meta', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('cloud_meta') || '{}'), { settingsUpdatedAt: plan.cloudSettings.updated_at }))); } catch (e) {}
@@ -1954,6 +2061,7 @@
             + row('موجودة ومطابقة', plan.monthsSame.length)
             + row('دفعات المصعد التي ستُرفع', plan.paymentsToUpload.length)
             + row('دفعات موجودة في السحابة', plan.paymentsExisting)
+            + (plan.tasksToUpload.length ? row('مهام الصيانة التي ستُرفع', plan.tasksToUpload.length) : '')
             + row('الإعدادات', plan.settingsWillWrite ? 'ستُرفع' : escapeHtml(plan.settingsReason || 'لا شيء'))
             + '</div>';
         if (plan.monthsDifferent.length) html += `<p class="section-note" style="color:var(--warn-soft-text); font-weight:700; margin-top:10px;">أشهر موجودة في السحابة بأرقام مختلفة (تبقى نسخة السحابة ولا تُستبدل): ${names(plan.monthsDifferent)}</p>`;
@@ -1976,7 +2084,7 @@
         const plan = window._cloudPlan;
         const sheet = document.getElementById('bottom_sheet_content');
         if (!plan || !sheet) return;
-        const nothing = !plan.monthsToUpload.length && !plan.paymentsToUpload.length && !plan.settingsWillWrite;
+        const nothing = !plan.monthsToUpload.length && !plan.paymentsToUpload.length && !plan.tasksToUpload.length && !plan.settingsWillWrite;
         const restoring = !!window._cloudRestoreMode;
         const recent = restoring || cloudBackupIsRecent();
         const ts = parseInt(localStorage.getItem('last_backup_at')) || 0;
@@ -2014,6 +2122,7 @@
         const lines = [
             `أشهر رُفعت: ${rp.monthsUploaded || 0}`,
             `دفعات رُفعت: ${rp.paymentsUploaded || 0}`,
+            ...(rp.tasksUploaded ? [`مهام صيانة رُفعت: ${rp.tasksUploaded}`] : []),
             `الإعدادات: ${rp.settingsWritten ? 'رُفعت' : 'لم تتغير'}`
         ];
         if (r.ok) {
@@ -2031,7 +2140,7 @@
     // الدمج المحلي المعتاد يجري أولًا، ثم نأخذ نتيجته كمصدر للخطة ونُرجع الجهاز لحالته؛ ما يُضاف إلى السحابة
     // هو المفقود منها فقط، وبعدها يُسحب الوضع النهائي من السحابة.
     async function cloudRestoreBegin(snap) {
-        const merged = { months: readHistory(), payments: readPayments() };
+        const merged = { months: readHistory(), payments: readPayments(), tasks: readPlanTasks() };
         cloudRestore(snap);
         cloudRefreshViews();
         window._cloudRestoreMode = true;
@@ -2062,10 +2171,11 @@
         document.getElementById('cloud_migrate_card').style.display = signedIn && cloudProfile.role === 'manager' ? '' : 'none';
         if (signedIn) {
             document.getElementById('cloud_who').textContent = cloudProfile.display_name ? `${cloudProfile.display_name} (${cloudProfile.username})` : cloudProfile.username;
-            document.getElementById('cloud_role').textContent = cloudProfile.role === 'manager' ? 'مدير (تعديل كامل)' : 'مطّلع (اطلاع فقط)';
+            document.getElementById('cloud_role').textContent = cloudRoleLabel(cloudProfile);
         }
         cloudSetLive(cloudLiveState === 'idle' ? 'live' : cloudLiveState);
         document.body.classList.toggle('viewer-mode', !!(cloudSession && cloudProfile && cloudProfile.role !== 'manager'));
+        hideReportViews();
         if (typeof refreshPinUI === 'function') refreshPinUI();
         const quickTab = document.getElementById('tab_quick');
         if (quickTab && document.body.classList.contains('viewer-mode') && quickTab.style.display !== 'none') switchTab('dashboard');
@@ -2092,7 +2202,7 @@
     // المدير الذي لديه بيانات محلية غير مرتبطة يستخدم بطاقة "نقل بيانات العمارة" بدل السحب.
     async function cloudAfterSignIn() {
         const viewer = cloudProfile.role !== 'manager';
-        const hasLocal = readHistory().length > 0 || readPayments().length > 0;
+        const hasLocal = readHistory().length > 0 || readPayments().length > 0 || readPlanTasks().length > 0;
         if (!viewer && hasLocal && !cloudDeviceEnabled()) return { pulled: false };
         if (hasLocal && !cloudDeviceEnabled() && !confirm('هذا الجهاز يحتوي بيانات محلية، وسيستبدلها السحب ببيانات السحابة. هل تتابع؟')) {
             await cloudSignOut();
@@ -2161,7 +2271,7 @@
     }
 
     async function cloudRefreshUsers() {
-        const r = await cloudRequest('/rest/v1/profiles?select=id,username,role,display_name,disabled,created_at&order=created_at.asc');
+        const r = await cloudRequest('/rest/v1/profiles?select=*&order=created_at.asc');
         if (!r.ok || !Array.isArray(r.data)) {
             if (r.status === 401) { cloudClearSession(); renderCloudAccount(); }
             showToast('⚠️ ' + cloudMessage(r.status === 0 ? 'network' : 'unauthorized'));
@@ -2169,6 +2279,37 @@
         }
         cloudUsers = r.data;
         renderCloudUsers();
+    }
+
+    // الصفة (إن وُجدت) ثم مستوى الصلاحية
+    function cloudRoleLabel(u) {
+        const manager = u.role === 'manager';
+        return `${u.title || (manager ? 'مدير' : 'مطّلع')} (${manager ? 'تعديل كامل' : 'اطلاع فقط'})`;
+    }
+    const CLOUD_TITLES = '<datalist id="title_options"><option value="مدير العقار"></option><option value="أدمن"></option><option value="مالك شقة "></option></datalist>';
+
+    function openTitleSheet(id) {
+        const u = cloudUsers.find(x => x.id === id);
+        if (!u) return;
+        openBottomSheet(`
+            <strong style="font-size:16px; color:var(--text-color); display:block; margin-bottom:6px;">صفة: ${escapeHtml(u.username)}</strong>
+            <div class="form-group"><label for="st_title">الصفة (للعرض فقط، لا تغيّر الصلاحية)</label>
+                <input type="text" id="st_title" maxlength="40" list="title_options" autocomplete="off" value="${escapeHtml(u.title || '')}" placeholder="مثال: مالك شقة 3">${CLOUD_TITLES}</div>
+            <p id="sheet_error" class="section-note" role="alert" style="display:none; color:var(--danger-soft-text); font-weight:700;"></p>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+                <button type="button" class="btn btn-primary" id="st_save" onclick="submitTitle('${safeJsId(u.id)}')" style="margin-top:0;">حفظ</button>
+                <button type="button" class="btn btn-outline" onclick="closeBottomSheet()" style="margin-top:0;">إلغاء</button>
+            </div>`);
+    }
+
+    async function submitTitle(id) {
+        const title = document.getElementById('st_title').value.trim();
+        const r = await cloudManage('set_title', { user_id: id, title });
+        if (!r.ok) { sheetError(cloudMessage(r.error)); return; }
+        closeBottomSheet();
+        if (cloudProfile && id === cloudProfile.id) { cloudProfile.title = title; cloudStoreSession(); renderCloudAccount(); }
+        await cloudRefreshUsers();
+        showToast('✅ حُفظت الصفة.');
     }
 
     function renderCloudUsers() {
@@ -2185,7 +2326,7 @@
             t.textContent = u.display_name || u.username;
             const sub = document.createElement('div');
             sub.className = 's';
-            sub.textContent = `${u.username} · ${u.role === 'manager' ? 'مدير' : 'مطّلع'}${u.disabled ? ' · معطّل' : ''}`;
+            sub.textContent = `${u.username} · ${cloudRoleLabel(u)}${u.disabled ? ' · معطّل' : ''}`;
             main.append(t, sub);
             row.appendChild(main);
             const btn = document.createElement('button');
@@ -2222,16 +2363,18 @@
         openBottomSheet(`
             <strong style="font-size:16px; color:var(--text-color); display:block; margin-bottom:6px;">إضافة مستخدم</strong>
             <div class="form-group"><label for="au_username">اسم المستخدم (إنجليزي صغير)</label>
-                <input type="text" id="au_username" lang="en" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32"></div>
+                <input type="text" id="au_username" lang="en" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" oninput="this.value = this.value.toLowerCase()"></div>
             <div class="form-group"><label for="au_display">الاسم الظاهر (اختياري)</label>
                 <input type="text" id="au_display" maxlength="60" autocomplete="off"></div>
+            <div class="form-group"><label for="au_title">الصفة (اختياري)</label>
+                <input type="text" id="au_title" maxlength="40" list="title_options" autocomplete="off" placeholder="مدير العقار / أدمن / مالك شقة 3">${CLOUD_TITLES}</div>
             <div class="form-group"><label for="au_password">كلمة المرور (8 أحرف على الأقل)</label>
                 <div style="display:flex; gap:8px;">
                     <input type="password" id="au_password" lang="en" dir="ltr" autocomplete="new-password" maxlength="72" style="flex:1;">
                     <button type="button" class="btn btn-outline btn-sm" onclick="fillGeneratedPassword('au_password')">توليد</button>
                 </div></div>
             <div class="form-group"><label for="au_role">الدور</label>
-                <select id="au_role"><option value="viewer">مطّلع — يرى المالية فقط</option><option value="manager">مدير — تعديل كامل وإدارة المستخدمين</option></select></div>
+                <select id="au_role"><option value="viewer">اطلاع فقط — يرى المالية</option><option value="manager">تعديل كامل وإدارة المستخدمين</option></select></div>
             <p id="sheet_error" class="section-note" role="alert" style="display:none; color:var(--danger-soft-text); font-weight:700;"></p>
             <div style="display:flex; gap:8px; margin-top:8px;">
                 <button type="button" class="btn btn-primary" id="au_save" onclick="submitAddUser()" style="margin-top:0;">إنشاء</button>
@@ -2244,11 +2387,12 @@
         const password = document.getElementById('au_password').value;
         const display = document.getElementById('au_display').value.trim();
         const role = document.getElementById('au_role').value;
+        const title = document.getElementById('au_title').value.trim();
         if (!/^[a-z0-9._-]{3,32}$/.test(username)) { sheetError(cloudMessage('invalid_username')); return; }
         if (password.length < 8) { sheetError(cloudMessage('weak_password')); return; }
         const btn = document.getElementById('au_save');
         btn.disabled = true;
-        const r = await cloudManage('create', { username, password, role, display_name: display });
+        const r = await cloudManage('create', { username, password, role, display_name: display, title });
         btn.disabled = false;
         if (!r.ok) { sheetError(cloudMessage(r.error)); return; }
         closeBottomSheet();
@@ -2264,9 +2408,10 @@
         const sid = safeJsId(u.id);
         openBottomSheet(`
             <strong style="font-size:16px; color:var(--text-color); display:block; margin-bottom:4px;">${escapeHtml(u.display_name || u.username)}</strong>
-            <p class="section-note">${escapeHtml(u.username)} · ${u.role === 'manager' ? 'مدير' : 'مطّلع'}${u.disabled ? ' · معطّل' : ''}${self ? ' · حسابك' : ''}</p>
+            <p class="section-note">${escapeHtml(u.username)} · ${escapeHtml(cloudRoleLabel(u))}${u.disabled ? ' · معطّل' : ''}${self ? ' · حسابك' : ''}</p>
             <p id="sheet_error" class="section-note" role="alert" style="display:none; color:var(--danger-soft-text); font-weight:700;"></p>
             <button type="button" class="btn btn-outline" onclick="openResetPasswordSheet('${sid}')" style="margin-top:0;">إعادة تعيين كلمة المرور</button>
+            <button type="button" class="btn btn-outline" id="ua_title" onclick="openTitleSheet('${sid}')">تعديل الصفة</button>
             ${self ? '' : `
             <button type="button" class="btn btn-outline" onclick="cloudUserAction('${sid}', 'set_role', { role: '${u.role === 'manager' ? 'viewer' : 'manager'}' })">${u.role === 'manager' ? 'تحويله إلى مطّلع' : 'ترقيته إلى مدير'}</button>
             <button type="button" class="btn btn-outline" onclick="cloudUserAction('${sid}', 'set_disabled', { disabled: ${u.disabled ? 'false' : 'true'} })">${u.disabled ? 'تفعيل الحساب' : 'تعطيل الحساب'}</button>
@@ -2391,9 +2536,9 @@
         const f = getFreeCashBreakdown(getCumulativeCashThroughYear(year));
         heroNum.innerText = fmtMoney(f.free);
         document.getElementById('home_hero').classList.toggle('risk', f.free < 0);
-        const parts = [Math.max(0, f.free), Math.max(0, f.emergency), Math.max(0, f.elevatorDue)];
+        const parts = [Math.max(0, f.free), Math.max(0, f.emergency), Math.max(0, f.elevatorDue), Math.max(0, f.planReserved)];
         const sum = parts.reduce((a, b) => a + b, 0);
-        ['home_bar_free', 'home_bar_emergency', 'home_bar_elevator'].forEach((id, k) => {
+        ['home_bar_free', 'home_bar_emergency', 'home_bar_elevator', 'home_bar_plan'].forEach((id, k) => {
             document.getElementById(id).style.width = sum > 0 ? (parts[k] / sum * 100).toFixed(1) + '%' : '0%';
         });
 
@@ -2422,6 +2567,10 @@
         drawNote.style.display = st.lastMonthDraw > 0 ? 'block' : 'none';
         drawNote.innerText = st.lastMonthDraw > 0 ? `تم السحب من الطوارئ ${fmtMoney(st.lastMonthDraw)} ر.س لتغطية مصاريف ${st.lastMonthLabel}` : '';
         document.getElementById('home_elevator').innerText = fmtMoney(getElevatorCumulativeNow());
+        document.getElementById('home_plan_legend').style.display = f.planReserved > 0 ? '' : 'none';
+        document.getElementById('home_plan_reserved').textContent = fmtMoney(f.planReserved);
+        renderPlanCard();
+        refreshPlanReport();
         enforceSingleBanner();
     }
 
@@ -2547,7 +2696,8 @@
         // كل القيم أرقام محسوبة ونصوص ثابتة — لا مدخلات مستخدم نصية هنا
         document.getElementById('wizard_review').innerHTML =
             rows.map(([k, v]) => `<div class="review-row"><span>${k}</span><span class="v">${fmtMoney(v)}</span></div>`).join('') +
-            `<div class="review-row total"><span>صافي الشهر</span><span class="v ${t.net < 0 ? 'neg' : 'pos'}">${fmtMoney(t.net)} ر.س</span></div>`;
+            `<div class="review-row total"><span>صافي الشهر</span><span class="v ${t.net < 0 ? 'neg' : 'pos'}">${fmtMoney(t.net)} ر.س</span></div>` +
+            planReviewHtml(t);
         document.getElementById('wizard_review_unpaid').innerText =
             (t.unpaid.length ? `لم تدفع: ${t.unpaid.map(n => 'شقة ' + n).join('، ')}. ` : 'كل الشقق دفعت. ') +
             `حصة المصعد الشهرية (${fmtMoney(t.elevatorMonthly)} ر.س) تُحجز تلقائيًا ولا تُخصم من الصافي.`;
@@ -3519,7 +3669,7 @@
         const el = document.getElementById('allowed_emergency_limit');
         if (el) el.innerText = f.free.toFixed(2);
         const detail = document.getElementById('free_cash_detail');
-        if (detail) detail.innerText = `النقد المتوفر ${f.cash.toFixed(2)} − صندوق الطوارئ ${f.emergency.toFixed(2)} − حصة المصعد المستحقة ${f.elevatorDue.toFixed(2)}`;
+        if (detail) detail.innerText = `النقد المتوفر ${f.cash.toFixed(2)} − صندوق الطوارئ ${f.emergency.toFixed(2)} − حصة المصعد المستحقة ${f.elevatorDue.toFixed(2)}` + (f.planReserved > 0 ? ` − محجوز الصيانة ${f.planReserved.toFixed(2)}` : '');
         const box = document.getElementById('emergency_advice');
         if (box) box.classList.toggle('risk', f.free < 0);
         renderHome();
@@ -3612,6 +3762,8 @@
 
         const cloudSnapshot = cloudWriteOn() ? cloudSnap(['property_history']) : null;
         let history = readHistory();
+        const planShares = computePlanShares(record, history);
+        if (planShares.length) record.breakdown.planShares = planShares;
         // تصفية السجل لمنع تكرار نفس الشهر بنفس السنة، واستبداله بالتقرير الجديد المحدث
         history = history.filter(item => !(item.month === currentMonth && (item.year || new Date().getFullYear()) === currentYear));
         history.push(record);
@@ -3759,6 +3911,11 @@
         let lastMonthOverage = 0;
         let lastMonthDeposit = 0;
         let lastMonthDraw = 0;
+        // المهام المنفّذة: تكلفتها الفعلية تُدفع من المتاح في شهر التنفيذ
+        const planSpends = readPlanTasks().filter(t => t.status === 'done' && t.actual > 0)
+            .map(t => ({ key: t.closedKey, amount: t.actual }))
+            .sort((a, b) => a.key - b.key);
+        let sIdx = 0;
         const monthlyNetAdvices = []; // صافي النصح لكل شهر (بعد خصم أي تجاوز بنفس الشهر) — بالتسلسل الزمني
         const drawsByMonth = {};      // المسحوب تلقائيًا من الصندوق لكل شهر
 
@@ -3780,6 +3937,11 @@
                 if (elevatorPot < 0) { free += elevatorPot; elevatorPot = 0; }
                 drawn += drawIfNeeded();
                 pIdx++;
+            }
+            while (sIdx < planSpends.length && planSpends[sIdx].key <= key) {
+                free -= planSpends[sIdx].amount;
+                drawn += drawIfNeeded();
+                sIdx++;
             }
             return drawn;
         };
@@ -3854,6 +4016,497 @@
     }
     // ===== نهاية محرك صندوق الطوارئ =====
 
+    // ===== خطة الصيانة: حصص المهام والمبلغ المحجوز =====
+    // كل شهر معتمد يحجز حصة لكل مهمة من الباقي بعد المصعد ونسبة الطوارئ والمصاريف الأخرى.
+    // الحصص تُثبَّت داخل الشهر (breakdown.planShares)، والحجز لا يغيّر صافي الشهر: ينقص "المتاح للصرف" فقط.
+    // كل الحسابات بالهللات (أعداد صحيحة) حتى لا يضيع كسر.
+    function sanitizePlanTask(t) {
+        if (!t || typeof t !== 'object') return null;
+        const int = v => Math.trunc(Number(v));
+        const id = safeJsId(t.id);
+        const name = String(t.name || '').trim().slice(0, 80);
+        const cost = Math.round(Number(t.cost) * 100) / 100;
+        const dueYear = int(t.dueYear), dueMonth = int(t.dueMonth), startKey = int(t.startKey);
+        if (!id || !name || !(cost > 0) || !(dueYear >= 2000 && dueYear <= 2200) || !(dueMonth >= 0 && dueMonth <= 11) || !(startKey > 0)) return null;
+        const task = {
+            id, name, cost, dueMonth, dueYear, startKey,
+            priority: [1, 2, 3].includes(int(t.priority)) ? int(t.priority) : 2,
+            status: ['active', 'done', 'cancelled'].includes(t.status) ? t.status : 'active',
+            createdAt: Number(t.createdAt) || 0,
+            updatedAt: Number(t.updatedAt) || 0,
+            log: Array.isArray(t.log) ? t.log.slice(-200) : [],
+            ...(typeof t._updatedAt === 'string' ? { _updatedAt: t._updatedAt } : {})
+        };
+        if (task.status !== 'active') {
+            const closedKey = int(t.closedKey);
+            if (!(closedKey > 0)) return null;
+            task.closedKey = closedKey;
+            task.closedYear = Math.floor(closedKey / 12);
+            if (task.status === 'done') task.actual = Math.max(0, Math.round(Number(t.actual) * 100) / 100) || 0;
+        }
+        return task;
+    }
+
+    function readPlanTasks() {
+        const list = cachedJSON('maintenance_plan', []);
+        return Array.isArray(list) ? list.map(sanitizePlanTask).filter(Boolean) : [];
+    }
+
+    function planMonthKey(record) {
+        return (record.year || new Date().getFullYear()) * 12 + MONTHS_ORDER.indexOf(record.month);
+    }
+
+    function planSharesOf(record) {
+        const shares = record && record.breakdown && record.breakdown.planShares;
+        return Array.isArray(shares) ? shares : [];
+    }
+
+    // المحجوز لمهمة (بالهللات) في الأشهر التي يقبلها الشرط
+    function planReservedCents(history, taskId, accept) {
+        return history.reduce((sum, r) => accept(planMonthKey(r)) ? sum + planSharesOf(r)
+            .filter(x => x.id === taskId).reduce((s, x) => s + Math.round((Number(x.amount) || 0) * 100), 0) : sum, 0);
+    }
+
+    // المتاح للحجز في شهر = max(0, (الإيرادات − الثابتة − المصعد) × (1 − نسبة الطوارئ) − المصاريف الأخرى)
+    function planMonthCapacity(record) {
+        const b = record.breakdown || {};
+        const afterElevator = (record.rev || 0) - ((b.guard || 0) + (b.elec || 0) + (b.water || 0) + (b.clean || 0)) - (b.elevator || 0);
+        if (afterElevator <= 0) return 0;
+        return Math.max(0, afterElevator * (1 - getRecordReserveRatio(record)) - (b.otherTotal || 0));
+    }
+
+    // حصص شهر واحد: الحصة = المتبقي ÷ الأشهر حتى الموعد (آخر شهر يأخذ الباقي).
+    // عند نقص المتاح: الأولوية الأعلى أولًا، والعجز يبقى في المتبقي فيتوزع على الأشهر التالية.
+    function computePlanShares(record, history) {
+        const key = planMonthKey(record);
+        const tasks = readPlanTasks();
+        const known = new Set(tasks.map(t => t.id));
+        // حصص محفوظة لمهام غير معروفة على هذا الجهاز تبقى كما هي
+        const existing = history.find(r => planMonthKey(r) === key);
+        const kept = planSharesOf(existing).filter(x => !known.has(x.id));
+        let capacity = Math.max(0, Math.floor(planMonthCapacity(record) * 100 + 1e-6)
+            - kept.reduce((s, x) => s + Math.round((Number(x.amount) || 0) * 100), 0));
+
+        const shares = [];
+        tasks
+            .filter(t => t.startKey <= key && (t.status === 'active' || t.closedKey > key))
+            .sort((a, b) => (a.priority - b.priority) || ((a.dueYear * 12 + a.dueMonth) - (b.dueYear * 12 + b.dueMonth)) || (a.createdAt - b.createdAt))
+            .forEach(t => {
+                const cost = Math.round(t.cost * 100);
+                const before = planReservedCents(history, t.id, k => k < key);
+                const others = planReservedCents(history, t.id, k => k !== key);
+                const room = cost - others;                       // لا يتجاوز المحجوز التكلفة أبدًا
+                if (room <= 0) return;
+                const monthsLeft = Math.max(1, (t.dueYear * 12 + t.dueMonth) - key);
+                const need = Math.min(room, monthsLeft === 1 ? cost - before : Math.round((cost - before) / monthsLeft));
+                if (need <= 0) return;
+                const amount = Math.min(need, capacity);
+                capacity -= amount;
+                shares.push({ id: t.id, name: t.name, amount: amount / 100, need: need / 100 });
+            });
+        return kept.concat(shares);
+    }
+
+    // المحجوز حاليًا = حصص المهام النشطة فقط (المنفذة والملغاة تفك الحجز)
+    function getPlanReservedNow() {
+        const history = readHistory();
+        return readPlanTasks().filter(t => t.status === 'active')
+            .reduce((sum, t) => sum + planReservedCents(history, t.id, () => true), 0) / 100;
+    }
+
+    function getPlanSpentForYear(year) {
+        return readPlanTasks().filter(t => t.status === 'done' && t.closedYear === year)
+            .reduce((sum, t) => sum + t.actual, 0);
+    }
+    // ===== نهاية خطة الصيانة =====
+
+    // ===== خطة الصيانة: العرض والإدارة =====
+    const PLAN_PRIORITY = { 1: 'عالية', 2: 'متوسطة', 3: 'منخفضة' };
+
+    function planNowKey() { const d = new Date(); return d.getFullYear() * 12 + d.getMonth(); }
+    function planKeyLabel(key) { return `${MONTHS_ORDER[key % 12]} ${Math.floor(key / 12)}`; }
+    function planDueKey(t) { return t.dueYear * 12 + t.dueMonth; }
+    function planCanEdit() { return !(cloudSession && cloudProfile && cloudProfile.role !== 'manager'); }
+
+    // حالة المهمة وأرقامها للعرض
+    function planTaskInfo(t, history) {
+        const reserved = planReservedCents(history, t.id, () => true) / 100;
+        const now = planNowKey();
+        const nowSaved = history.some(r => planMonthKey(r) === now);
+        const monthsLeft = Math.max(1, planDueKey(t) - (nowSaved ? now + 1 : now));
+        const remaining = Math.max(0, Math.round((t.cost - reserved) * 100) / 100);
+        let label, cls = 'ok', monthly = 0;
+        if (t.status === 'done') label = 'نُفّذت';
+        else if (t.status === 'cancelled') { label = 'أُلغيت'; cls = 'warn'; }
+        else if (remaining <= 0) label = 'اكتمل المبلغ — جاهزة للتنفيذ';
+        else {
+            monthly = Math.round(remaining / monthsLeft * 100) / 100;
+            if (now >= planDueKey(t)) { label = 'حان موعدها'; cls = 'warn'; } else label = 'قيد الادخار';
+        }
+        return { reserved, remaining, monthly, label, cls, pct: Math.min(100, Math.round(reserved / t.cost * 100)) };
+    }
+
+    function planActiveSorted() {
+        return readPlanTasks().filter(t => t.status === 'active').sort((a, b) => (planDueKey(a) - planDueKey(b)) || (a.priority - b.priority));
+    }
+
+    function planItemHtml(t, history, actions) {
+        const i = planTaskInfo(t, history);
+        const lines = [`الموعد: ${planKeyLabel(planDueKey(t))} · الأولوية: ${PLAN_PRIORITY[t.priority]}`];
+        if (t.status === 'active') lines.push(`المحجوز ${fmtMoney(i.reserved)} من ${fmtMoney(t.cost)} ر.س` + (i.monthly > 0 ? ` · الحصة القادمة ${fmtMoney(i.monthly)}` : ''));
+        if (t.status === 'done') lines.push(`التكلفة الفعلية ${fmtMoney(t.actual)} ر.س · ${planKeyLabel(t.closedKey)}`);
+        if (t.status === 'cancelled') lines.push(`أُلغيت في ${planKeyLabel(t.closedKey)}`);
+        return `<div class="plan-item">
+            <div class="head"><span>${escapeHtml(t.name)}</span><span style="direction:ltr; white-space:nowrap;">${fmtMoney(t.cost)}</span></div>
+            <div class="meta"><span class="pill ${i.cls}">${i.label}</span><br>${lines.join('<br>')}</div>
+            ${t.status === 'active' ? `<div class="progress" aria-hidden="true"><span style="width:${i.pct}%"></span></div>` : ''}
+            ${actions || ''}
+        </div>`;
+    }
+
+    function renderPlanCard() {
+        const card = document.getElementById('home_plan_card');
+        if (!card) return;
+        const all = readPlanTasks();
+        card.style.display = (all.length || planCanEdit()) ? '' : 'none';
+        const history = readHistory();
+        const next = planActiveSorted().slice(0, 3);
+        document.getElementById('home_plan_list').innerHTML = next.length
+            ? next.map(t => planItemHtml(t, history)).join('')
+            : '<p class="section-note">لا توجد مهام صيانة قادمة.</p>';
+    }
+
+    function openPlanSheet() {
+        const history = readHistory();
+        const tasks = readPlanTasks();
+        const active = planActiveSorted();
+        const closed = tasks.filter(t => t.status !== 'active').sort((a, b) => b.closedKey - a.closedKey);
+        const edit = planCanEdit();
+        const actions = t => {
+            if (!edit) return '';
+            const id = safeJsId(t.id);
+            const reserved = planReservedCents(history, t.id, () => true);
+            const btn = (label, fn) => `<button type="button" class="btn btn-outline btn-sm" onclick="${fn}('${id}')">${label}</button>`;
+            if (t.status !== 'active') return reserved ? '' : `<div class="actions">${btn('حذف', 'planDelete')}</div>`;
+            return `<div class="actions">${btn('تنفيذ', 'openPlanDoneForm')}${btn('تعديل / تأجيل', 'openPlanForm')}${reserved ? btn('إلغاء المهمة', 'planCancel') : btn('حذف', 'planDelete')}</div>`;
+        };
+        const total = active.reduce((s, t) => s + t.cost, 0);
+        const reserved = getPlanReservedNow();
+        const monthly = active.reduce((s, t) => s + planTaskInfo(t, history).monthly, 0);
+        openBottomSheet(`
+            <strong style="font-size:17px; display:block; margin-bottom:8px;">خطة الصيانة</strong>
+            <div class="review-list">
+                <div class="review-row"><span>إجمالي المهام القائمة</span><span class="v">${fmtMoney(total)}</span></div>
+                <div class="review-row"><span>المحجوز لها</span><span class="v">${fmtMoney(reserved)}</span></div>
+                <div class="review-row"><span>الحصة الشهرية القادمة</span><span class="v">${fmtMoney(monthly)}</span></div>
+            </div>
+            ${edit ? '<button type="button" class="btn btn-primary" id="plan_add_btn" onclick="openPlanForm()">إضافة مهمة</button>' : ''}
+            <div style="margin-top:12px;">${active.map(t => planItemHtml(t, history, actions(t))).join('') || '<p class="section-note">لا توجد مهام قائمة.</p>'}</div>
+            ${closed.length ? `<details><summary>المنتهية (${closed.length})</summary>${closed.map(t => planItemHtml(t, history, actions(t))).join('')}</details>` : ''}
+            <button type="button" class="btn btn-outline" onclick="closeBottomSheet()">إغلاق</button>`);
+    }
+
+    function planMonthOptions(selected) {
+        return MONTHS_ORDER.map((m, i) => `<option value="${i}"${i === selected ? ' selected' : ''}>${m}</option>`).join('');
+    }
+    function planYearOptions(selected) {
+        const now = new Date().getFullYear();
+        const years = new Set([selected]);
+        for (let y = now - 1; y <= now + 5; y++) years.add(y);
+        return [...years].sort().map(y => `<option value="${y}"${y === selected ? ' selected' : ''}>${y}</option>`).join('');
+    }
+
+    // النسخة التي فُتح عليها النموذج: لكشف تعديل مدير آخر أثناء الكتابة
+    let planFormBase = null;
+
+    function openPlanForm(id) {
+        if (cloudEditBlocked()) return;
+        const t = id ? readPlanTasks().find(x => x.id === id) : null;
+        planFormBase = t;
+        const due = t ? planDueKey(t) : planNowKey() + 3;
+        openBottomSheet(`
+            <strong style="font-size:17px; display:block; margin-bottom:8px;">${t ? 'تعديل / تأجيل المهمة' : 'إضافة مهمة صيانة'}</strong>
+            <div class="form-group"><label for="plan_name">اسم المهمة</label><input type="text" id="plan_name" maxlength="80" value="${escapeHtml(t ? t.name : '')}" placeholder="مثال: إنارة المدخل"></div>
+            <div class="form-group"><label for="plan_cost">التكلفة المتوقعة (ر.س)</label><input type="number" id="plan_cost" min="1" step="any" inputmode="decimal" lang="en" dir="ltr" value="${t ? t.cost : ''}"></div>
+            <div class="form-group"><label for="plan_month">شهر التنفيذ</label><select id="plan_month">${planMonthOptions(due % 12)}</select></div>
+            <div class="form-group"><label for="plan_year">سنة التنفيذ</label><select id="plan_year">${planYearOptions(Math.floor(due / 12))}</select></div>
+            <div class="form-group"><label for="plan_priority">الأولوية</label><select id="plan_priority">${[1, 2, 3].map(p => `<option value="${p}"${p === (t ? t.priority : 2) ? ' selected' : ''}>${PLAN_PRIORITY[p]}</option>`).join('')}</select></div>
+            ${t ? '<div class="form-group"><label for="plan_reason">سبب التأجيل أو التعديل (اختياري، يظهر للملاك)</label><input type="text" id="plan_reason" maxlength="120"></div>' : ''}
+            <p id="sheet_error" class="section-note" role="alert" style="display:none; color:var(--danger-soft-text); font-weight:700;"></p>
+            <button type="button" class="btn btn-primary" id="plan_save_btn" onclick="submitPlanForm()">حفظ</button>
+            <button type="button" class="btn btn-outline" onclick="openPlanSheet()">رجوع</button>`);
+    }
+
+    async function submitPlanForm() {
+        const base = planFormBase;
+        const name = document.getElementById('plan_name').value.trim();
+        const cost = Math.round(parseFloat(document.getElementById('plan_cost').value) * 100) / 100;
+        const dueMonth = parseInt(document.getElementById('plan_month').value, 10);
+        const dueYear = parseInt(document.getElementById('plan_year').value, 10);
+        const priority = parseInt(document.getElementById('plan_priority').value, 10);
+        const due = dueYear * 12 + dueMonth;
+        if (!name) return sheetError('اكتب اسم المهمة.');
+        if (!(cost > 0)) return sheetError('اكتب تكلفة أكبر من صفر.');
+        if ((!base || due !== planDueKey(base)) && due <= planNowKey()) return sheetError('اختر شهر تنفيذ بعد الشهر الحالي.');
+        const now = Date.now();
+        let task;
+        if (base) {
+            if (cost < planReservedCents(readHistory(), base.id, () => true) / 100) return sheetError('التكلفة أقل من المبلغ المحجوز. ألغِ المهمة إن لم تعد مطلوبة.');
+            const reason = document.getElementById('plan_reason').value.trim();
+            const log = base.log.slice();
+            if (due !== planDueKey(base)) log.push({ type: 'due', at: now, from: planDueKey(base), to: due, reason });
+            if (cost !== base.cost) log.push({ type: 'cost', at: now, from: base.cost, to: cost, reason });
+            task = { ...base, name, cost, dueMonth, dueYear, priority, log, updatedAt: now };
+        } else {
+            const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+                : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+            task = { id, name, cost, dueMonth, dueYear, priority, status: 'active', startKey: planNowKey(), createdAt: now, updatedAt: now, log: [{ type: 'create', at: now, amount: cost }] };
+        }
+        await planPersist(task, !base);
+    }
+
+    // الحفظ: محليًا، ثم في السحابة إن كان الجهاز مرتبطًا (وإلا يُتراجع)
+    async function planWrite(mutate, send) {
+        if (cloudEditBlocked() || !cloudLock()) return false;
+        try {
+            const snapshot = cloudWriteOn() ? cloudSnap(['maintenance_plan']) : null;
+            mutate();
+            if (snapshot) {
+                const r = await send();
+                if (!r.ok) {
+                    cloudRestore(snapshot);
+                    closeBottomSheet();
+                    cloudRefreshViews();
+                    await cloudWriteFailed(r.error);
+                    return false;
+                }
+            }
+            return true;
+        } finally { cloudUnlock(); }
+    }
+
+    function planStore(tasks) { localStorage.setItem('maintenance_plan', JSON.stringify(tasks)); }
+
+    async function planPersist(task, isNew) {
+        const put = value => planStore(readPlanTasks().filter(x => x.id !== value.id).concat(value));
+        const ok = await planWrite(() => put(task), async () => {
+            const r = await cloudSaveTask(task, isNew);
+            if (r.ok) put(r.task);
+            return r;
+        });
+        if (!ok) return false;
+        cloudRefreshViews();
+        openPlanSheet();
+        showToast('✅ حُفظت خطة الصيانة.');
+        return true;
+    }
+
+    async function planCancel(id) {
+        const t = readPlanTasks().find(x => x.id === id);
+        if (!t || cloudEditBlocked()) return;
+        if (!confirm(`إلغاء مهمة "${t.name}"؟ يعود المحجوز لها إلى المتاح.`)) return;
+        const now = Date.now();
+        await planPersist({ ...t, status: 'cancelled', closedKey: planNowKey(), updatedAt: now, log: t.log.concat({ type: 'cancel', at: now }) }, false);
+    }
+
+    async function planDelete(id) {
+        const t = readPlanTasks().find(x => x.id === id);
+        if (!t || cloudEditBlocked()) return;
+        if (planReservedCents(readHistory(), id, () => true)) { showToast('⚠️ للمهمة أشهر محجوزة — استخدم "إلغاء المهمة".'); return; }
+        if (!confirm(`حذف مهمة "${t.name}" نهائيًا؟`)) return;
+        const ok = await planWrite(() => planStore(readPlanTasks().filter(x => x.id !== id)), () => cloudDeleteTask(id, t._updatedAt));
+        if (!ok) return;
+        cloudRefreshViews();
+        openPlanSheet();
+    }
+
+    function openPlanDoneForm(id) {
+        if (cloudEditBlocked()) return;
+        const t = readPlanTasks().find(x => x.id === id);
+        if (!t) return;
+        planFormBase = t;
+        const now = planNowKey();
+        openBottomSheet(`
+            <strong style="font-size:17px; display:block; margin-bottom:8px;">تنفيذ: ${escapeHtml(t.name)}</strong>
+            <div class="form-group"><label for="plan_actual">التكلفة الفعلية (ر.س)</label><input type="number" id="plan_actual" min="0" step="any" inputmode="decimal" lang="en" dir="ltr" value="${t.cost}"></div>
+            <div class="form-group"><label for="plan_done_month">شهر التنفيذ</label><select id="plan_done_month">${planMonthOptions(now % 12)}</select></div>
+            <div class="form-group"><label for="plan_done_year">السنة</label><select id="plan_done_year">${planYearOptions(Math.floor(now / 12))}</select></div>
+            <p class="section-note">تُخصم التكلفة الفعلية من النقد ويُفك الحجز.</p>
+            <p id="sheet_error" class="section-note" role="alert" style="display:none; color:var(--danger-soft-text); font-weight:700;"></p>
+            <button type="button" class="btn btn-primary" id="plan_done_btn" onclick="submitPlanDone()">تسجيل التنفيذ</button>
+            <button type="button" class="btn btn-outline" onclick="openPlanSheet()">رجوع</button>`);
+    }
+
+    async function submitPlanDone() {
+        const t = planFormBase;
+        const actual = Math.round(parseFloat(document.getElementById('plan_actual').value) * 100) / 100;
+        if (!t) return;
+        if (!(actual >= 0)) return sheetError('اكتب التكلفة الفعلية.');
+        const closedKey = parseInt(document.getElementById('plan_done_year').value, 10) * 12 + parseInt(document.getElementById('plan_done_month').value, 10);
+        if (closedKey > planNowKey()) return sheetError('شهر التنفيذ لا يكون في المستقبل.');
+        const now = Date.now();
+        await planPersist({ ...t, status: 'done', actual, closedKey, updatedAt: now, log: t.log.concat({ type: 'done', at: now, amount: actual }) }, false);
+    }
+
+    // حصص المهام في مراجعة الشهر قبل الاعتماد
+    function planReviewHtml(totals) {
+        const month = document.getElementById('budget_month').value;
+        const year = getSelectedYear();
+        const existing = getHistoryRecordFor(month, year);
+        const pct = Number(existing && existing.reserveRatioPct);
+        const shares = computePlanShares({
+            month, year, rev: totals.revenue,
+            reserveRatioPct: isValidReservePct(pct) ? pct : getEmergencyReserveRatio() * 100,
+            breakdown: { guard: totals.guard, elevator: totals.elevatorMonthly, elec: totals.elec, water: totals.water, clean: totals.clean, otherTotal: totals.other }
+        }, readHistory());
+        if (!shares.length) return '';
+        return '<div class="review-row"><span style="font-weight:800;">حجز خطة الصيانة (لا يُخصم من الصافي)</span><span></span></div>' + shares.map(x => {
+            const short = x.need - x.amount > 0.005;
+            return `<div class="review-row"><span${short ? ' class="plan-short"' : ''}>${short ? '⚠️ ' : ''}${escapeHtml(x.name)}${short ? ` (المطلوب ${fmtMoney(x.need)})` : ''}</span><span class="v">${fmtMoney(x.amount)}</span></div>`;
+        }).join('');
+    }
+
+    // ---- التقارير ----
+    const PLAN_TD = 'border:1px solid var(--plan-line, #ccc); padding:6px;';
+    function planTable(head, rows) {
+        return `<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; margin-bottom:12px;">
+            <thead><tr>${head.map(h => `<th style="${PLAN_TD}">${h}</th>`).join('')}</tr></thead>
+            <tbody>${rows.map(r => `<tr>${r.map(c => `<td style="${PLAN_TD}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    }
+
+    function planMonthHtml(item) {
+        const shares = planSharesOf(item);
+        if (!shares.length) return '';
+        const reserved = getPlanReservedNow();
+        return `<h3 style="margin-top:20px;">6. خطة الصيانة</h3>` + planTable(['المهمة', 'حُجز هذا الشهر', 'المطلوب'],
+            shares.map(x => [escapeHtml(x.name), x.amount.toFixed(2), x.need.toFixed(2)]))
+            + `<p style="font-size:13px;">المحجوز حاليًا للمهام القائمة: <strong>${reserved.toFixed(2)} ر.س</strong> — يُخصم من المتاح للصرف ولا يغيّر صافي الشهر.</p>`;
+    }
+
+    function planMonthText(item) {
+        const shares = planSharesOf(item);
+        if (!shares.length) return '';
+        return `\n4) خطة الصيانة:\n` + shares.map(x => `- ${x.name}: حُجز ${x.amount.toFixed(2)} ر.س${x.need - x.amount > 0.005 ? ` (المطلوب ${x.need.toFixed(2)})` : ''}`).join('\n')
+            + `\nالمحجوز حاليًا للمهام القائمة: ${getPlanReservedNow().toFixed(2)} ر.س\n`;
+    }
+
+    // أرقام خطة سنة: المهام التي تخصها (موعدها أو حجزها أو تنفيذها فيها)
+    function planYearData(year) {
+        const history = readHistory();
+        const inYear = key => Math.floor(key / 12) === year;
+        const tasks = readPlanTasks().filter(t => t.dueYear === year
+            || (t.status !== 'active' && inYear(t.closedKey))
+            || planReservedCents(history, t.id, inYear) > 0)
+            .sort((a, b) => (planDueKey(a) - planDueKey(b)) || (a.priority - b.priority));
+        const months = history.filter(r => (r.year || new Date().getFullYear()) === year && planSharesOf(r).length)
+            .sort((a, b) => planMonthKey(a) - planMonthKey(b));
+        const open = tasks.filter(t => t.status !== 'cancelled');
+        return {
+            history, tasks, months,
+            total: open.reduce((s, t) => s + t.cost, 0),
+            reservedNow: tasks.filter(t => t.status === 'active').reduce((s, t) => s + planReservedCents(history, t.id, () => true), 0) / 100,
+            reservedInYear: months.reduce((s, r) => s + planSharesOf(r).reduce((a, x) => a + (Number(x.amount) || 0), 0), 0),
+            spent: getPlanSpentForYear(year)
+        };
+    }
+
+    function planLogText(t, e) {
+        const date = new Date(e.at);
+        const when = isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-GB');
+        const why = e.reason ? ` — السبب: ${e.reason}` : '';
+        if (e.type === 'due') return `${when} ${t.name}: تأجيل الموعد من ${planKeyLabel(e.from)} إلى ${planKeyLabel(e.to)}${why}`;
+        if (e.type === 'cost') return `${when} ${t.name}: تعديل التكلفة من ${fmtMoney(e.from)} إلى ${fmtMoney(e.to)}${why}`;
+        if (e.type === 'done') return `${when} ${t.name}: نُفّذت بتكلفة ${fmtMoney(e.amount)}`;
+        if (e.type === 'cancel') return `${when} ${t.name}: أُلغيت`;
+        return `${when} ${t.name}: أُضيفت للخطة`;
+    }
+    function planLogLines(tasks) {
+        return tasks.flatMap(t => t.log.map(e => ({ at: e.at, text: planLogText(t, e) }))).sort((a, b) => a.at - b.at).map(x => x.text);
+    }
+
+    function buildPlanReportHTML(year) {
+        const d = planYearData(year);
+        const head = `<h3 style="text-align:center; margin:4px 0 12px;">خطة الصيانة لعام ${year} — ${escapeHtml(getPropertyName())}</h3>`;
+        if (!d.tasks.length) return head + '<p style="text-align:center;">لا توجد مهام لهذه السنة.</p>';
+        const summary = planTable(['البند', 'المبلغ (ر.س)'], [
+            ['إجمالي تكلفة مهام السنة', d.total.toFixed(2)],
+            ['حُجز خلال السنة', d.reservedInYear.toFixed(2)],
+            ['المحجوز حاليًا للمهام القائمة', d.reservedNow.toFixed(2)],
+            ['المنفّذ فعليًا خلال السنة', d.spent.toFixed(2)]
+        ]);
+        const list = planTable(['المهمة', 'التكلفة', 'الموعد', 'الأولوية', 'الحالة', 'المحجوز', 'الإنجاز'], d.tasks.map(t => {
+            const i = planTaskInfo(t, d.history);
+            const state = t.status === 'done' ? `نُفّذت (${t.actual.toFixed(2)}) ${planKeyLabel(t.closedKey)}` : i.label;
+            return [escapeHtml(t.name), t.cost.toFixed(2), planKeyLabel(planDueKey(t)), PLAN_PRIORITY[t.priority], state,
+                t.status === 'active' ? i.reserved.toFixed(2) : '—', t.status === 'active' ? i.pct + '%' : '—'];
+        }));
+        const rows = d.months.flatMap(r => planSharesOf(r).map(x => [`${escapeHtml(r.month)} ${r.year}`, escapeHtml((d.tasks.find(t => t.id === x.id) || x).name),
+            (Number(x.amount) || 0).toFixed(2), x.need - x.amount > 0.005 ? `⚠️ ${(x.need - x.amount).toFixed(2)}` : '—']));
+        const log = planLogLines(d.tasks);
+        return head + '<h3>ملخص الخطة</h3>' + summary + '<h3>المهام</h3>' + list
+            + '<h3>الحجز شهرًا بشهر</h3>' + (rows.length ? planTable(['الشهر', 'المهمة', 'المحجوز', 'العجز'], rows) : '<p>لم يُحجز شيء بعد.</p>')
+            + (log.length ? '<h3>سجل التغييرات</h3><ul style="font-size:13px; padding-inline-start:18px;">' + log.map(l => `<li>${escapeHtml(l)}</li>`).join('') + '</ul>' : '')
+            + `<p style="font-size:12px; line-height:1.8;">كيف تُحسب الحصة: من إيراد الشهر تُخصم المصاريف الثابتة ثم حصة المصعد ثم نسبة صندوق الطوارئ ثم المصاريف الأخرى، ومن الباقي تُحجز حصة كل مهمة (المتبقي ÷ الأشهر حتى موعدها). عند نقص المبلغ تُقدَّم الأولوية الأعلى ويتوزع العجز على الأشهر التالية. الحجز لا يغيّر صافي الشهر، لكنه ينقص المتاح للصرف.</p>`;
+    }
+
+    function planReportYear() {
+        const sel = document.getElementById('plan_report_year');
+        return sel ? (parseInt(sel.value, 10) || new Date().getFullYear()) : new Date().getFullYear();
+    }
+    function refreshPlanReport() {
+        const sel = document.getElementById('plan_report_year');
+        if (!sel) return;
+        const now = new Date().getFullYear();
+        const years = new Set([now]);
+        readPlanTasks().forEach(t => { years.add(t.dueYear); if (t.status !== 'active') years.add(t.closedYear); });
+        readHistory().forEach(r => { if (planSharesOf(r).length) years.add(r.year); });
+        const current = parseInt(sel.value, 10) || now;
+        const list = [...years].sort((a, b) => b - a);
+        sel.innerHTML = list.map(y => `<option value="${y}">${y}</option>`).join('');
+        sel.value = String(list.includes(current) ? current : now);
+        const view = document.getElementById('plan_report_view');
+        if (view && view.style.display !== 'none') view.innerHTML = buildPlanReportHTML(planReportYear());
+    }
+    function showPlanReport() {
+        const view = document.getElementById('plan_report_view');
+        view.style.display = '';
+        view.innerHTML = buildPlanReportHTML(planReportYear());
+    }
+    function printPlanReport() {
+        if (cloudEditBlocked()) return;
+        printWithCredit(`<div style="font-family:'Cairo',Tahoma,sans-serif; direction:rtl; color:#333;">${buildPlanReportHTML(planReportYear())}${getManagerSignatureHTML()}</div>`);
+    }
+
+    function planSummaryText(year) {
+        const d = planYearData(year);
+        if (!d.tasks.length) return '';
+        return d.tasks.map(t => {
+            const i = planTaskInfo(t, d.history);
+            return `- ${t.name}: ${t.cost.toFixed(2)} ر.س، ${planKeyLabel(planDueKey(t))}، ${i.label}${t.status === 'active' ? ` (محجوز ${i.reserved.toFixed(2)})` : ''}`;
+        }).join('\n') + `\nحُجز خلال ${year}: ${d.reservedInYear.toFixed(2)} ر.س | المنفّذ: ${d.spent.toFixed(2)} ر.س`;
+    }
+    function planAnnualHtml(year) {
+        const d = planYearData(year);
+        const next = readPlanTasks().filter(t => t.status === 'active' && t.dueYear === year + 1);
+        if (!d.tasks.length && !next.length) return '';
+        return '<h3 style="margin-top:20px;">خطة الصيانة</h3>'
+            + planTable(['المهمة', 'التكلفة', 'الموعد', 'الحالة'], d.tasks.map(t => [escapeHtml(t.name), t.cost.toFixed(2), planKeyLabel(planDueKey(t)), planTaskInfo(t, d.history).label]))
+            + `<p style="font-size:13px;">حُجز خلال السنة: ${d.reservedInYear.toFixed(2)} ر.س — المنفّذ فعليًا (مخصوم من النقد): ${d.spent.toFixed(2)} ر.س</p>`
+            + (next.length ? `<p style="font-size:13px;">مهام العام القادم: ${next.map(t => `${escapeHtml(t.name)} (${t.cost.toFixed(2)})`).join('، ')}</p>` : '');
+    }
+    function planAnnualText(year) {
+        const text = planSummaryText(year);
+        return text ? `\nخطة الصيانة:\n${text}\n` : '';
+    }
+    function sharePlanWhatsApp() {
+        if (cloudEditBlocked()) return;
+        const year = planReportYear();
+        const body = planSummaryText(year);
+        if (!body) { alert('لا توجد مهام لهذه السنة.'); return; }
+        window.open(`https://wa.me/?text=${encodeURIComponent(`🛠️ خطة الصيانة ${year} - ${getPropertyName()}\n\n${body}${getManagerSignatureText()}`)}`, '_blank');
+    }
+    // ===== نهاية عرض خطة الصيانة =====
+
     function updateAnnualSurplus(history) {
         const selectedYear = getSelectedYear();
         const yearRecords = history.filter(item => (item.year || new Date().getFullYear()) === selectedYear);
@@ -3864,7 +4517,7 @@
         // ملاحظة مهمة: لا يُخصم "الالتزام المتراكم غير المسدد" هنا مرة ثانية، لأنه مبلغ محجوز/تذكيري
         // فقط (لم يُصرف فعليًا بعد) — خصمه هنا كان يُنتج ازدواج خصم مع مبلغ لم يخرج من الحساب أصلًا.
         // يُعرض بشكل منفصل ببطاقة "الرصيد التراكمي لحصة المصعد" للعلم فقط، دون التأثير على صافي الفائض.
-        const totalAnnual = totalSurplusRaw - elevatorPaidThisYear;
+        const totalAnnual = totalSurplusRaw - elevatorPaidThisYear - getPlanSpentForYear(selectedYear);
 
         // ملاحظة: "شامل حصة المصعد" (m_annual_surplus_gross) أُلغي من الواجهة — totalSurplusRaw
         // لسا يُحسب داخليًا لأنه مدخل بمعادلة totalAnnual، بس ما عاد يُعرض كرقم منفصل.
@@ -3911,7 +4564,7 @@
         const cumText = document.getElementById('m_elevator_cumulative');
         const reserveVal = reserveText ? parseFloat(reserveText.innerText) || 0 : 0;
         const cumVal = cumText ? parseFloat(cumText.innerText) || 0 : 0;
-        el.innerText = (reserveVal + cumVal).toFixed(2) + " ر.س";
+        el.innerText = (reserveVal + cumVal + getPlanReservedNow()).toFixed(2) + " ر.س";
     }
 
     // ملاحظة: دالة updateFinancialGauge حُذفت بالكامل — الميزة أُلغيت نهائيًا بقرار من المستخدم،
@@ -4238,6 +4891,7 @@
             exportedAt: new Date().toISOString(),
             property_history: readHistory(),
             elevator_payments: readPayments(),
+            maintenance_plan: readPlanTasks(),
             opening_balance: cachedJSON('opening_balance', null),
             apt_phone_numbers: cachedJSON('apt_phone_numbers', {}),
             apt_contact_names: cachedJSON('apt_contact_names', {}),
@@ -4534,7 +5188,7 @@
         if (!file) return;
         const cloudRestoreMode = cloudWriteOn();
         if (cloudRestoreMode && !cloudIsManager()) { showToast('⚠️ ' + cloudMessage('forbidden')); event.target.value = ''; return; }
-        const cloudRestoreSnap = cloudRestoreMode ? cloudSnap(['property_history', 'elevator_payments', 'fixed_building_settings', 'emergency_reserve_ratio_pct', 'emergency_fund_min_threshold', 'opening_balance']) : null;
+        const cloudRestoreSnap = cloudRestoreMode ? cloudSnap(['property_history', 'elevator_payments', 'maintenance_plan', 'fixed_building_settings', 'emergency_reserve_ratio_pct', 'emergency_fund_min_threshold', 'opening_balance']) : null;
 
         const reader = new FileReader();
         reader.onload = function(e) {
@@ -4577,7 +5231,10 @@
                         clean: toNum(r.breakdown.clean), otherTotal: toNum(r.breakdown.otherTotal),
                         otherItems: Array.isArray(r.breakdown.otherItems)
                             ? r.breakdown.otherItems.map(it => ({ name: String(it && it.name || ''), amount: toNum(it && it.amount) }))
-                            : []
+                            : [],
+                        ...(Array.isArray(r.breakdown.planShares) ? { planShares: r.breakdown.planShares
+                            .map(x => ({ id: safeJsId(x && x.id), name: String(x && x.name || '').slice(0, 80), amount: Math.max(0, toNum(x && x.amount)), need: Math.max(0, toNum(x && x.need)) }))
+                            .filter(x => x.id) } : {})
                     } : {},
                     ...(isValidReservePct(toNum(r.reserveRatioPct)) ? { reserveRatioPct: toNum(r.reserveRatioPct) } : {}),
                     savedAt: toNum(r.savedAt) // 0 = تاريخ حفظ غير معروف (نسخة قديمة) — لا يتغلب على تعديل محلي معروف التاريخ
@@ -4629,6 +5286,14 @@
                 currentPayments.push(importedPayment);
             });
             localStorage.setItem('elevator_payments', JSON.stringify(currentPayments));
+
+            // خطة الصيانة: دمج بالمعرّف، والأحدث تعديلًا يغلب
+            const planById = new Map(readPlanTasks().map(t => [t.id, t]));
+            (Array.isArray(data.maintenance_plan) ? data.maintenance_plan : []).map(sanitizePlanTask).filter(Boolean).forEach(t => {
+                const current = planById.get(t.id);
+                if (!current || t.updatedAt >= current.updatedAt) planById.set(t.id, t);
+            });
+            if (planById.size) localStorage.setItem('maintenance_plan', JSON.stringify([...planById.values()]));
 
             // الرصيد الافتتاحي: يُستبدل فقط بتأكيد صريح لأنه قيمة واحدة وليس قائمة
             const importedOB = (data.opening_balance && typeof data.opening_balance === 'object')
@@ -4730,6 +5395,7 @@
             localStorage.removeItem('elevator_payments');
             localStorage.removeItem('elevator_reset_timestamp');
             localStorage.removeItem('opening_balance');
+            localStorage.removeItem('maintenance_plan');
             resetAllInputFields();
             loadHistory();
             populateReportMonthSelect();
@@ -4900,7 +5566,10 @@
             const take = Math.min(emergency, -free);
             emergency -= take; free += take;
         }
-        return { cash, emergency, elevatorDue, free };
+        // حجز خطة الصيانة يُخصم بعد تغطية العجز: الحجز لا يسحب من صندوق الطوارئ
+        const planReserved = getPlanReservedNow();
+        free -= planReserved;
+        return { cash, emergency, elevatorDue, planReserved, free };
     }
 
     function getAnnualTotalForYear(year) {
@@ -4910,7 +5579,7 @@
         const totalSurplusRaw = yearRecords.reduce((sum, r) => sum + r.surp, 0) + getOpeningBalanceForYear(y);
         const elevatorPaidThisYear = getElevatorPaymentsTotalForYear(y);
         // لا يُخصم الالتزام غير المسدد هنا (مبلغ محجوز/تذكيري فقط، لم يُصرف بعد) — راجع نفس الملاحظة في updateAnnualSurplus
-        return totalSurplusRaw - elevatorPaidThisYear;
+        return totalSurplusRaw - elevatorPaidThisYear - getPlanSpentForYear(y);
     }
 
     // النقد المتوفر فعليًا في الحساب حتى نهاية سنة معيّنة = مجموع صافي كل السنوات حتى هذي السنة
@@ -4921,6 +5590,7 @@
         const years = new Set([y]);
         readHistory().forEach(r => years.add(r.year || new Date().getFullYear()));
         getElevatorPayments().forEach(p => { if (p.year) years.add(p.year); });
+        readPlanTasks().forEach(t => { if (t.status === 'done') years.add(t.closedYear); });
         const ob = getOpeningBalance();
         if (ob && ob.year) years.add(ob.year);
         let total = 0;
@@ -5150,7 +5820,7 @@
                 aptsRows += `<tr><td style="border:1px solid #ccc; padding:6px;">شقة ${idx + 1}</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${amt.toFixed(2)}</td></tr>`;
             });
         } else {
-            aptsRows = '<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; color:#999;">لا توجد بيانات تفصيلية للشقق لهذا الشهر (تم حفظه قبل تفعيل هذه الميزة)</td></tr>';
+            aptsRows = `<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; color:#999;">${planCanEdit() ? 'لا توجد بيانات تفصيلية للشقق لهذا الشهر (تم حفظه قبل تفعيل هذه الميزة)' : 'تفاصيل الشقق متاحة لمن لديه صلاحية التعديل.'}</td></tr>`;
         }
 
         const b = item.breakdown || {};
@@ -5207,6 +5877,7 @@
                 <table style="width:100%; border-collapse:collapse; font-size:13px;">
                     <tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">💵 النقد المتوفر في الحساب لعام ${item.year || ''}<br><span style="font-size:11px; font-weight:normal; color:#666;">الرصيد الافتتاحي + فوائض الأشهر المعتمدة − دفعات المصعد المدفوعة فعليًا</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold;">${getAnnualTotalForYear(item.year).toFixed(2)} ر.س</td></tr>
                     ${(() => { const f = getFreeCashBreakdown(getCumulativeCashThroughYear(item.year)); return `<tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">🟢 النقد الحر (المتاح للصرف بأمان)<br><span style="font-size:11px; font-weight:normal; color:#666;">النقد المتوفر − رصيد صندوق الطوارئ (${f.emergency.toFixed(2)}) − حصة المصعد المستحقة غير المدفوعة (${f.elevatorDue.toFixed(2)})</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold; color:${f.free < 0 ? '#c62828' : '#2e7d32'};">${f.free.toFixed(2)} ر.س</td></tr>`; })()}
+                    ${getPlanReservedNow() > 0 ? `<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; font-size:12px;">المتاح أعلاه بعد خصم محجوز خطة الصيانة: ${getPlanReservedNow().toFixed(2)} ر.س</td></tr>` : ''}
                 </table>
 
                 <h3 style="margin-top:20px;">5. التزام صيانة المصعد</h3>
@@ -5216,6 +5887,7 @@
                     <tr><td style="border:1px solid #ccc; padding:6px;">آخر دفعة مسجّلة</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${getLastElevatorPaymentText()}</td></tr>
                 </table>
 
+                ${planMonthHtml(item)}
                 ${getManagerSignatureHTML()}
                 <p style="margin-top:30px; font-size:11px; color:#777; text-align:center;">تم إصدار هذا التقرير آلياً من نظام إدارة ${escapeHtml(getPropertyName())}</p>
             </div>
@@ -5252,11 +5924,34 @@ ${(b.otherItems && b.otherItems.length) ? `\nبيان المصاريف الأخ�
 إجمالي الإيرادات: ${item.rev.toFixed(2)} ر.س
 إجمالي المصاريف: ${item.exp.toFixed(2)} ر.س
 ${(() => { const d = getReserveDrawFor(item.month, item.year); return d > 0 ? `⚠️ تم السحب من الطوارئ ${d.toFixed(2)} ر.س لتغطية المصاريف.` : ''; })()}
-
+${planMonthText(item)}
 تم إصدار هذا التقرير آلياً من نظام إدارة ${getPropertyName()}${getManagerSignatureText()}`;
     }
 
+    function hideReportViews() {
+        ['month_report_view', 'annual_report_view'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) { el.style.display = 'none'; el.innerHTML = ''; }
+        });
+    }
+    function showReportOnScreen(kind) {
+        let html;
+        if (kind === 'month') {
+            const item = getSelectedReportRecord();
+            if (!item) { alert('الرجاء اختيار شهر لعرض تقريره.'); return; }
+            html = buildReportHTML(item);
+        } else {
+            const year = parseInt(document.getElementById('annual_report_year').value);
+            if (!year) { alert('الرجاء اختيار سنة، أو تأكد من وجود تقارير محفوظة.'); return; }
+            html = buildAnnualReportHTML(year);
+        }
+        const view = document.getElementById(`${kind}_report_view`);
+        view.innerHTML = html;
+        view.style.display = 'block';
+    }
+
     function generatePDFReport() {
+        if (cloudEditBlocked()) return;
         const item = getSelectedReportRecord();
         if (!item) { alert('الرجاء اختيار شهر لإصدار التقرير له، أو تأكد من وجود تقارير محفوظة.'); return; }
 
@@ -5264,6 +5959,7 @@ ${(() => { const d = getReserveDrawFor(item.month, item.year); return d > 0 ? `�
     }
 
     function shareWhatsApp() {
+        if (cloudEditBlocked()) return;
         const item = getSelectedReportRecord();
         if (!item) { alert('الرجاء اختيار شهر لإرسال ملخصه، أو تأكد من وجود تقارير محفوظة.'); return; }
 
@@ -5350,6 +6046,7 @@ ${(() => { const d = getReserveDrawFor(item.month, item.year); return d > 0 ? `�
                     <tr><td style="border:1px solid #ccc; padding:6px;">إجمالي الفائض السنوي (شامل حصة المصعد)</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${grossAnnual.toFixed(2)} ر.س</td></tr>
                     <tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">💵 النقد المتوفر في الحساب<br><span style="font-size:11px; font-weight:normal; color:#666;">الرصيد الافتتاحي + فوائض الأشهر المعتمدة − دفعات المصعد المدفوعة فعليًا</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold;">${netAnnual.toFixed(2)} ر.س</td></tr>
                     ${(() => { const f = getFreeCashBreakdown(getCumulativeCashThroughYear(year)); return `<tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">🟢 النقد الحر (المتاح للصرف بأمان)<br><span style="font-size:11px; font-weight:normal; color:#666;">النقد المتوفر − رصيد صندوق الطوارئ (${f.emergency.toFixed(2)}) − حصة المصعد المستحقة غير المدفوعة (${f.elevatorDue.toFixed(2)})</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold; color:${f.free < 0 ? '#c62828' : '#2e7d32'};">${f.free.toFixed(2)} ر.س</td></tr>`; })()}
+                    ${getPlanReservedNow() > 0 ? `<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; font-size:12px;">المتاح أعلاه بعد خصم محجوز خطة الصيانة: ${getPlanReservedNow().toFixed(2)} ر.س</td></tr>` : ''}
                     <tr><td style="border:1px solid #ccc; padding:6px;">إجمالي المصاريف الأخرى (غير طوارئ) لهذه السنة</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${otherExpensesAnnualTotal.toFixed(2)} ر.س</td></tr>
                 </table>
 
@@ -5386,6 +6083,7 @@ ${(() => { const d = getReserveDrawFor(item.month, item.year); return d > 0 ? `�
                     <tr><td style="border:1px solid #ccc; padding:6px;">عدد الدفعات المسددة هذا العام</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${paymentsCount}</td></tr>
                 </table>
 
+                ${planAnnualHtml(year)}
                 ${getManagerSignatureHTML()}
                 <p style="margin-top:30px; font-size:11px; color:#777; text-align:center;">تم إصدار هذا التقرير آلياً من نظام إدارة ${escapeHtml(getPropertyName())}</p>
             </div>
@@ -5439,7 +6137,7 @@ ${openingBalance !== 0 ? `💰 رصيد افتتاحي مُدرَج: ${openingBa
 2) الملخص السنوي النهائي:
 إجمالي الفائض السنوي (شامل حصة المصعد): ${grossAnnual.toFixed(2)} ر.س
 💵 النقد المتوفر في الحساب: ${netAnnual.toFixed(2)} ر.س
-${(() => { const f = getFreeCashBreakdown(getCumulativeCashThroughYear(year)); return `🟢 النقد الحر (بعد استبعاد الطوارئ وحصة المصعد المستحقة): ${f.free.toFixed(2)} ر.س`; })()}
+${(() => { const f = getFreeCashBreakdown(getCumulativeCashThroughYear(year)); return `🟢 النقد الحر (بعد استبعاد الطوارئ وحصة المصعد المستحقة): ${f.free.toFixed(2)} ر.س` + (f.planReserved > 0 ? ` — بعد خصم محجوز الصيانة ${f.planReserved.toFixed(2)} ر.س` : ''); })()}
 إجمالي المصاريف الأخرى (غير طوارئ) لهذه السنة: ${otherExpensesAnnualTotal.toFixed(2)} ر.س
 ${yearOtherItemsList.length ? `\n2.١) بيان تفصيلي كامل بجميع المصاريف الأخرى للسنة:\n${yearOtherItemsList.map(it => `- [${it.month}] ${it.name}: ${it.amount.toFixed(2)} ر.س`).join('\n')}\n` : ''}
 2.٢) قائمة الدخل السنوية (إجمالي كل بند على حدة):
@@ -5458,10 +6156,12 @@ ${yearOtherItemsList.length ? `\n2.١) بيان تفصيلي كامل بجميع
 الحصة التراكمية المستحقة حاليًا: ${elevatorCumulative.toFixed(2)} ر.س
 عدد الدفعات المسددة هذا العام: ${paymentsCount}
 
+${planAnnualText(year)}
 تم إصدار هذا التقرير آلياً من نظام إدارة ${getPropertyName()}${getManagerSignatureText()}`;
     }
 
     function generateAnnualPDFReport() {
+        if (cloudEditBlocked()) return;
         const sel = document.getElementById('annual_report_year');
         const year = parseInt(sel.value);
         if (!year) { alert('الرجاء اختيار سنة، أو تأكد من وجود تقارير محفوظة.'); return; }
@@ -5470,6 +6170,7 @@ ${yearOtherItemsList.length ? `\n2.١) بيان تفصيلي كامل بجميع
     }
 
     function shareAnnualWhatsApp() {
+        if (cloudEditBlocked()) return;
         const sel = document.getElementById('annual_report_year');
         const year = parseInt(sel.value);
         if (!year) { alert('الرجاء اختيار سنة، أو تأكد من وجود تقارير محفوظة.'); return; }
