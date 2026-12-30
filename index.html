@@ -1003,7 +1003,7 @@
             </section>
 
             <section class="stat-grid" aria-label="الأرصدة">
-                <div class="stat-tile" id="home_tile_annual"><span class="lbl" id="home_annual_label">الفائض السنوي</span><span class="val" id="home_annual">0</span></div>
+                <div class="stat-tile" id="home_tile_annual"><span class="lbl" id="home_annual_label">الفائض التراكمي</span><span class="val" id="home_annual">0</span></div>
                 <div class="stat-tile"><span class="lbl">صندوق الطوارئ</span><span class="val" id="home_emergency" style="color:var(--success-soft-text);">0</span></div>
                 <div class="stat-tile"><span class="lbl">المصعد المستحق</span><span class="val" id="home_elevator" style="color:var(--info-blue-text);">0</span></div>
             </section>
@@ -2570,10 +2570,10 @@
         nextBtn.innerText = Number.isFinite(nextKey) ? `سجّل ${planKeyLabel(nextKey)}` : '';
         renderHomeMonthDetails(rec, month, y);
 
-        const annual = getAnnualTotalForYear(year);
-        document.getElementById('home_annual').innerText = fmtMoney(annual);
-        document.getElementById('home_annual_label').innerText = `فائض ${year}`;
-        document.getElementById('home_tile_annual').classList.toggle('risk', annual < 0);
+        // الفائض التراكمي: كل الأشهر المسجّلة مع المرحّل من السنوات السابقة (= متاح + طوارئ + مصعد + محجوز الصيانة).
+        // رصيد كل سنة وحدها يظهر في التقرير السنوي
+        document.getElementById('home_annual').innerText = fmtMoney(f.cash);
+        document.getElementById('home_tile_annual').classList.toggle('risk', f.cash < 0);
         document.getElementById('home_emergency').innerText = fmtMoney(f.emergency);
         // ملاحظة السحب التلقائي من الطوارئ لآخر شهر مسجّل
         const st = computeEmergencyFundState();
@@ -6091,6 +6091,7 @@ ${planMonthText(item)}
                 <table style="width:100%; border-collapse:collapse; font-size:13px;">
                     <tr><td style="border:1px solid #ccc; padding:6px;">إجمالي الفائض السنوي (شامل حصة المصعد)</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${grossAnnual.toFixed(2)} ر.س</td></tr>
                     ${Math.abs(carried) > 0.005 ? `<tr><td style="border:1px solid #ccc; padding:6px;">رصيد مرحّل من سنة ${year - 1}</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${carried.toFixed(2)} ر.س</td></tr>` : ''}
+                    <tr><td style="border:1px solid #ccc; padding:6px;">رصيد سنة ${year} وحدها (بعد دفعات المصعد والمهام المنفّذة)</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${getAnnualTotalForYear(year).toFixed(2)} ر.س</td></tr>
                     <tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">💵 النقد المتوفر في الحساب<br><span style="font-size:11px; font-weight:normal; color:#666;">الرصيد الافتتاحي والمرحّل + فوائض الأشهر المعتمدة − دفعات المصعد والمهام المنفّذة</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold;">${f.cash.toFixed(2)} ر.س</td></tr>
                     ${`<tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">🟢 النقد الحر (المتاح للصرف بأمان)<br><span style="font-size:11px; font-weight:normal; color:#666;">النقد المتوفر − رصيد صندوق الطوارئ (${f.emergency.toFixed(2)}) − حصة المصعد المستحقة غير المدفوعة (${f.elevatorDue.toFixed(2)})</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold; color:${f.free < 0 ? '#c62828' : '#2e7d32'};">${f.free.toFixed(2)} ر.س</td></tr>`}
                     ${f.planReserved > 0 ? `<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; font-size:12px;">المتاح أعلاه بعد خصم محجوز خطة الصيانة: ${f.planReserved.toFixed(2)} ر.س</td></tr>` : ''}
@@ -6184,7 +6185,8 @@ ${monthsLines}
 ${openingBalance !== 0 ? `💰 رصيد افتتاحي مُدرَج: ${openingBalance.toFixed(2)} ر.س\n` : ''}
 2) الملخص السنوي النهائي:
 إجمالي الفائض السنوي (شامل حصة المصعد): ${grossAnnual.toFixed(2)} ر.س
-${Math.abs(carried) > 0.005 ? `رصيد مرحّل من سنة ${year - 1}: ${carried.toFixed(2)} ر.س\n` : ''}💵 النقد المتوفر في الحساب: ${f.cash.toFixed(2)} ر.س
+${Math.abs(carried) > 0.005 ? `رصيد مرحّل من سنة ${year - 1}: ${carried.toFixed(2)} ر.س\n` : ''}رصيد سنة ${year} وحدها (بعد دفعات المصعد والمهام المنفّذة): ${getAnnualTotalForYear(year).toFixed(2)} ر.س
+💵 النقد المتوفر في الحساب: ${f.cash.toFixed(2)} ر.س
 ${(() => { return `🟢 النقد الحر (بعد استبعاد الطوارئ وحصة المصعد المستحقة): ${f.free.toFixed(2)} ر.س` + (f.planReserved > 0 ? ` — بعد خصم محجوز الصيانة ${f.planReserved.toFixed(2)} ر.س` : ''); })()}
 إجمالي المصاريف الأخرى (غير طوارئ) لهذه السنة: ${otherExpensesAnnualTotal.toFixed(2)} ر.س
 ${yearOtherItemsList.length ? `\n2.١) بيان تفصيلي كامل بجميع المصاريف الأخرى للسنة:\n${yearOtherItemsList.map(it => `- [${it.month}] ${it.name}: ${it.amount.toFixed(2)} ر.س`).join('\n')}\n` : ''}
