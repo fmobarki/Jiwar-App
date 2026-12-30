@@ -1011,11 +1011,11 @@
                 <p id="elevator_payment_due_notice" style="display:none; background:var(--warn-soft-bg); color:var(--warn-soft-text); border:1px solid var(--warn-soft-text); border-radius:var(--radius-field); padding:10px 12px; font-size:13px; font-weight:700; margin-top:12px;"></p>
 
             <div class="card editor-only" id="local_agents_card" style="padding:0; overflow:hidden;">
-                <button type="button" class="link-row" onclick="runLocalAgents()" style="border:none; margin:0; border-radius:0;">
-                    <span class="start"><svg class="icon" aria-hidden="true"><use href="#i-council"/></svg> اسأل مجلس المستشارين</span>
+                <button type="button" class="link-row" onclick="openAdvisorSummary()" style="border:none; margin:0; border-radius:0;">
+                    <span class="start"><svg class="icon" aria-hidden="true"><use href="#i-council"/></svg> ملخص المستشار المالي</span>
                     <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
                 </button>
-                <div id="local_agents_badge" style="font-size:13px; font-weight:bold; text-align:center; padding:8px; margin:0 12px 12px 12px; border-radius:var(--radius-field); background:var(--field-bg); color:var(--muted-text); border:1px solid var(--border-soft);">— جاهز للتشغيل —</div>
+                <div id="advisor_badge" style="font-size:13px; font-weight:bold; text-align:center; padding:8px; margin:0 12px 12px 12px; border-radius:var(--radius-field); background:var(--field-bg); color:var(--muted-text); border:1px solid var(--border-soft);">—</div>
             </div>
 
             <details class="card" id="home_details">
@@ -2588,6 +2588,7 @@
         document.getElementById('m_reserved_funds').innerText = (f.emergency + f.elevatorDue + f.planReserved).toFixed(2);
         renderPlanCard();
         refreshPlanReport();
+        try { refreshAdvisorBadge(); } catch (e) {} // أول رسم قد يسبق تهيئة ثوابت المستشار
         enforceSingleBanner();
     }
 
@@ -6620,408 +6621,205 @@ ${planAnnualText(year)}
 
     // ================================================================
 
-    // ===== مركز الوكلاء الذكي المحلي (Local Rule-Based Agents) =====
-    // أربعة وكلاء يعملون بمنطق حسابي محض على جهاز المستخدم — بلا إنترنت، بلا API، بلا تكلفة.
-    // كلهم يقرؤون من نفس مصادر البيانات الموجودة (readHistory / computeEmergencyFundState /
-    // getElevatorCumulativeNow ...) فلا تكرار لأي منطق حساب، فقط طبقة "تفسير وعرض وإجراء".
-    // العتبات كلها مجمّعة في AGENT_CONFIG أدناه لسهولة الضبط لاحقًا بمكان واحد.
-    // ============================================================
-
-    const AGENT_CONFIG = {
-        expenseRisePercent: 15,      // % ارتفاع بند مصروف مقابل متوسط الأشهر السابقة → "انتباه"
-        expenseSpikePercent: 35,     // % ارتفاع أكبر → "تحذير قوي"
-        expenseMinAbsChange: 25,     // ر.س — نتجاهل التغيرات الصغيرة جدًا لتفادي الإنذارات الكاذبة
-        trailingWindow: 3,           // عدد الأشهر السابقة المستخدمة كخط أساس للمقارنة
-        reserveThinMonths: 3,        // تغطية الاحتياطي < هذا العدد من أشهر التشغيل = رقيق
-        reserveStrongMonths: 6,      // تغطية >= هذا العدد = احتياطي قوي (المعيار العقاري 3–6 أشهر)
-        reserveDepletionWarnMonths: 6, // لو مسار استنزاف الصندوق يصل للصفر خلال هذا العدد → خطر
-        collectionHealthyRate: 90,   // % نسبة تحصيل صحية
-        chronicUnpaidMonths: 2,      // شقة متأخرة في آخر N أشهر متتالية = تأخر مزمن يستحق تصعيدًا
-        summerMonths: ['يونيو', 'يوليو', 'أغسطس', 'سبتمبر'] // ذروة الكهرباء موسميًا (أحمال التكييف)
+    // ===== ملخص المستشار المالي (محلي بالكامل — بلا إنترنت) =====
+    // ملخص داخلي للمدير فقط: الوضع العام، ثم المطلوب الآن، ثم التفاصيل. لا يُرسل ولا يُطبع.
+    // يقرأ من نفس دوال الحساب (getFreeCashBreakdown / computeEmergencyFundState ...) بلا أي حساب مكرر للأرصدة.
+    // الأحمر للخطر الفعلي فقط: عجز غير مغطّى، أو سحب من الطوارئ، أو تغطية أقل من شهرين.
+    const ADVISOR_CONFIG = {
+        fundDangerMonths: 2,     // تغطية أقل من شهرين = أحمر
+        fundSafeMonths: 3,       // من 2 إلى 3 = أصفر، ومن 3 فأكثر = أخضر
+        fundTargetMonths: 6,     // الهدف التالي بعد بلوغ الحد الآمن
+        fundBuildingRecords: 5,  // قبل هذا العدد من الأشهر المسجلة: الصندوق في طور البناء
+        lateAfterDay: 10,        // تُعد الشقة متأخرة بعد هذا اليوم من الشهر نفسه
+        lookbackRecords: 6,      // نافذة فحص المتأخرات والعجز المتكرر
+        expenseWindow: 3, expenseRisePercent: 15, expenseSpikePercent: 35, expenseMinChange: 25,
+        summerMonths: ['يونيو', 'يوليو', 'أغسطس', 'سبتمبر']
     };
 
-    // ترتيب السجل زمنيًا (الأقدم أولًا) — يُعاد استخدامه من كل الوكلاء
-    function agentsSortedHistory() {
-        return readHistory().slice().sort((a, b) => {
-            const ya = a.year || new Date().getFullYear(), yb = b.year || new Date().getFullYear();
-            if (ya !== yb) return ya - yb;
-            return MONTHS_ORDER.indexOf(a.month) - MONTHS_ORDER.indexOf(b.month);
-        });
-    }
-
-    function agentBaseExpensesOf(rec) {
+    function advisorBaseExpenses(rec) {
         const b = rec.breakdown || {};
         return (b.guard || 0) + (b.elec || 0) + (b.water || 0) + (b.clean || 0);
     }
+    function advisorMoney(v) { return Math.round(Math.abs(v)).toLocaleString('en-US') + ' ر.س'; }
+    function advisorMonths(v) {
+        if (v === 1) return 'شهرًا واحدًا';
+        if (v === 2) return 'شهرين';
+        return Number.isInteger(v) && v >= 3 && v <= 10 ? `${v} أشهر` : `${v} شهر`;
+    }
+    function advisorApts(n) { return n === 1 ? 'شقة واحدة' : n === 2 ? 'شقتان' : n <= 10 ? `${n} شقق` : `${n} شقة`; }
 
-    // كائن نتيجة موحّد لكل ملاحظة: { level, text } — level ∈ success|info|warning|danger|action
-    function ins(level, text, extra) { return Object.assign({ level, text }, extra || {}); }
+    // انتهت مهلة سداد الشهر؟ (شهر مضى، أو الشهر الحالي بعد يوم المهلة)
+    function isCollectionOverdue(key, now) {
+        const nowKey = periodKey(now.getFullYear(), now.getMonth());
+        return key < nowKey || (key === nowKey && now.getDate() > ADVISOR_CONFIG.lateAfterDay);
+    }
 
-    // -------------------- الوكيل ١: المحلل المالي --------------------
-    const FinancialAnalystAgent = {
-        icon: '<svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>', name: 'المحلل المالي',
-        run(ctx) {
-            const out = { status: 'مستقر', statusLevel: 'success', insights: [] };
-            const hist = ctx.sorted;
-            if (hist.length === 0) {
-                out.status = 'لا توجد بيانات';
-                out.statusLevel = 'info';
-                out.insights.push(ins('info', 'لم يُسجَّل أي شهر بعد. اعتمد شهرًا واحدًا على الأقل من تبويب "العمليات" ليبدأ التحليل.'));
-                return out;
-            }
+    // ما تدفعه الشقة عادةً: آخر مبلغ دفعته قبل ذلك الشهر، ثم أول مبلغ بعده، ثم الرسم الافتراضي
+    function usualAptAmount(sorted, aptNo, key) {
+        const paid = sorted.map(r => ({ k: planMonthKey(r), v: Number((r.apts || [])[aptNo - 1]) || 0 })).filter(x => x.v > 0);
+        const before = paid.filter(x => x.k < key), after = paid.filter(x => x.k > key);
+        return before.length ? before[before.length - 1].v : after.length ? after[0].v : getDefaultAptFee();
+    }
 
-            const latest = hist[hist.length - 1];
-            const prev = hist.slice(-1 - AGENT_CONFIG.trailingWindow, -1); // حتى 3 أشهر قبل الأخير
-            const latestBase = agentBaseExpensesOf(latest);
-            const latestRevenue = latest.rev || 0;
-            const baseSurplus = latestRevenue - latestBase;
-
-            // ١) الوضع العام للشهر الأخير — الحكم على صافي الشهر الفعلي (بعد المصاريف الأخرى والطوارئ)،
-            // لا على الفائض التشغيلي وحده؛ فشهر فائضه التشغيلي موجب قد ينتهي بعجز يُسحب له من الطوارئ.
-            const label = `${latest.month} ${latest.year || ''}`;
-            const net = Number(latest.surp) || 0;
-            const fmt = v => Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
-            if (baseSurplus < 0) {
-                out.insights.push(ins('danger', `الشهر الأخير (${label}) سجّل عجزًا تشغيليًا قدره ${fmt(baseSurplus)} ر.س — الإيرادات لم تغطِّ المصاريف الثابتة.`));
-            } else if (net < 0) {
-                const b = latest.breakdown || {};
-                const other = b.otherTotal || 0, emerg = latest.emerg || 0;
-                const causes = [other > 0 ? `المصاريف الأخرى (${fmt(other)})` : '', emerg > 0 ? `الطوارئ (${fmt(emerg)})` : ''].filter(Boolean).join(' و');
-                const draw = (ctx.fund.drawsByMonth || {})[`${latest.year || new Date().getFullYear()}|${latest.month}`] || 0;
-                const head = `${label}: فائض تشغيلي ${fmt(baseSurplus)} ر.س قبل المصاريف الأخرى، لكن ${causes || 'المصاريف'} جعلت صافي الشهر عجزًا قدره ${fmt(net)} ر.س`;
-                if (draw > 0) {
-                    out.insights.push(ins('danger', `${head} — نفد المتاح وتم السحب من الطوارئ ${fmt(draw)} ر.س لتغطية المصاريف.`));
-                } else {
-                    // مصروف الطوارئ يُصرف أصلًا من صندوقه، وما يتبقى من العجز يغطيه المتاح
-                    out.insights.push(ins('warning', emerg > 0
-                        ? `${head}؛ صُرفت الطوارئ من صندوقها والباقي غطّاه المتاح للصرف.`
-                        : `${head}، وغطّاه المتاح للصرف.`));
-                }
-            } else {
-                out.insights.push(ins('success', `الوضع مستقر: فائض تشغيلي ${fmt(baseSurplus)} ر.س وصافي الشهر ${fmt(net)} ر.س في ${label}.`));
-            }
-
-            // ٢) مقارنة بنود المصروف بمتوسط الأشهر السابقة (كهرباء/ماء/حارس/نظافة)
-            if (prev.length > 0) {
-                const cats = [
-                    { key: 'elec', label: 'الكهرباء', seasonal: true },
-                    { key: 'water', label: 'المياه', seasonal: false },
-                    { key: 'guard', label: 'راتب الحارس', seasonal: false },
-                    { key: 'clean', label: 'مواد النظافة', seasonal: false }
-                ];
-                cats.forEach(c => {
-                    const cur = (latest.breakdown && latest.breakdown[c.key]) || 0;
-                    const avgPrev = prev.reduce((s, r) => s + ((r.breakdown && r.breakdown[c.key]) || 0), 0) / prev.length;
-                    if (avgPrev <= 0) return;
-                    const absChange = cur - avgPrev;
-                    if (absChange < AGENT_CONFIG.expenseMinAbsChange) return; // ارتفاع فقط، وفوق حد أدنى
-                    const pct = (absChange / avgPrev) * 100;
-                    if (pct < AGENT_CONFIG.expenseRisePercent) return;
-
-                    const isSummerElec = c.seasonal && AGENT_CONFIG.summerMonths.includes(latest.month);
-                    const level = pct >= AGENT_CONFIG.expenseSpikePercent ? 'warning' : 'info';
-                    let msg = `${c.label} ارتفع ${pct.toFixed(0)}% مقارنة بمتوسط آخر ${prev.length} أشهر (من ${avgPrev.toFixed(0)} إلى ${cur.toFixed(0)} ر.س).`;
-                    if (isSummerElec) {
-                        msg += ' الارتفاع متوقع موسميًا (أحمال التكييف صيفًا) — راقبه دون قلق زائد.';
-                    } else if (c.key === 'guard') {
-                        msg += ' تغيّر راتب الحارس بند هيكلي — تأكد أنه مقصود (زيادة/حارس إضافي).';
-                    } else {
-                        msg += ' يُفضَّل مراجعة الاستهلاك أو الفاتورة.';
-                    }
-                    out.insights.push(ins(isSummerElec ? 'info' : level, msg));
-                });
-            }
-
-            // ٣) نسبة التحصيل للشهر الأخير
-            const unpaid = getUnpaidAptNumbersFromRecord(latest);
-            if (unpaid !== null) {
-                const total = getApartmentCount();
-                const paidCount = total - unpaid.length;
-                const rate = (paidCount / total) * 100;
-                if (rate < AGENT_CONFIG.collectionHealthyRate) {
-                    out.insights.push(ins('warning', `نسبة التحصيل ${rate.toFixed(0)}% فقط (${paidCount} من ${total} شقة) — دون المستوى الصحي (${AGENT_CONFIG.collectionHealthyRate}%).`));
-                } else {
-                    out.insights.push(ins('success', `نسبة تحصيل ممتازة ${rate.toFixed(0)}% (${paidCount} من ${total} شقة).`));
-                }
-            }
-
-            // ٤) تصنيف الوضع العام (يُلوّن رأس البطاقة)
-            const hasDanger = out.insights.some(i => i.level === 'danger');
-            const hasWarn = out.insights.some(i => i.level === 'warning');
-            if (hasDanger) { out.status = 'حرج'; out.statusLevel = 'danger'; }
-            else if (hasWarn) { out.status = 'يحتاج انتباه'; out.statusLevel = 'warning'; }
-            else { out.status = 'مستقر'; out.statusLevel = 'success'; }
-            return out;
-        }
-    };
-
-    // -------------------- الوكيل ٢: وكيل المخاطر --------------------
-    const RiskDetectionAgent = {
-        icon: '<svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>', name: 'وكيل المخاطر',
-        run(ctx) {
-            const out = { insights: [] };
-            const hist = ctx.sorted;
-            const fund = ctx.fund;
-
-            if (hist.length === 0) {
-                out.insights.push(ins('info', 'لا توجد بيانات كافية لتقييم المخاطر بعد.'));
-                return out;
-            }
-
-            // ١) كفاية الاحتياطي: كم شهر تشغيل يغطيه رصيد الصندوق؟ (المعيار العقاري 3–6 أشهر)
-            const avgBase = hist.reduce((s, r) => s + agentBaseExpensesOf(r), 0) / hist.length;
-            if (avgBase > 0) {
-                const coverage = fund.balance / avgBase;
-                // صندوق حديث (أشهر تسجيل قليلة) لم يكتمل نموّه بعد — لا نعتبر رقّته خطرًا، بل مرحلة بناء طبيعية
-                const stillBuilding = hist.length < (AGENT_CONFIG.reserveStrongMonths - 1);
-                if (coverage < AGENT_CONFIG.reserveThinMonths) {
-                    if (stillBuilding) {
-                        out.insights.push(ins('info', `صندوق الطوارئ في طور البناء: يغطي حاليًا ${coverage.toFixed(1)} شهر تشغيل بعد ${hist.length} أشهر تسجيل فقط — طبيعي في البداية، وسيقوى مع الاستمرار.`));
-                    } else {
-                        out.insights.push(ins('danger', `احتياطي رقيق: صندوق الطوارئ (${fund.balance.toFixed(0)} ر.س) يغطي ${coverage.toFixed(1)} شهر تشغيل فقط — دون الحد الآمن (${AGENT_CONFIG.reserveThinMonths} أشهر).`));
-                    }
-                } else if (coverage < AGENT_CONFIG.reserveStrongMonths) {
-                    out.insights.push(ins('info', `احتياطي مقبول: يغطي ${coverage.toFixed(1)} شهر تشغيل. الوصول إلى ${AGENT_CONFIG.reserveStrongMonths} أشهر يمنحك أمانًا أقوى.`));
-                } else {
-                    out.insights.push(ins('success', `احتياطي قوي: صندوق الطوارئ يغطي ${coverage.toFixed(1)} شهر تشغيل — ضمن النطاق الآمن.`));
-                }
-            }
-
-            // ٢) مسار استنزاف الصندوق: صافي تغيّر شهري (إيداع − صرف طوارئ) على آخر 6 أشهر
-            const window = hist.slice(-6);
-            let netChanges = [];
-            window.forEach(r => {
-                const afterElevator = (r.rev || 0) - agentBaseExpensesOf(r) - ((r.breakdown && r.breakdown.elevator) || 0);
-                const deposit = afterElevator > 0 ? afterElevator * getRecordReserveRatio(r) : 0;
-                netChanges.push(deposit - (r.emerg || 0));
+    function getLateApartments(sorted, now) {
+        const map = new Map();
+        sorted.slice(-ADVISOR_CONFIG.lookbackRecords).forEach(r => {
+            const key = planMonthKey(r), unpaid = getUnpaidAptNumbersFromRecord(r);
+            if (!unpaid || !isCollectionOverdue(key, now)) return;
+            unpaid.forEach(n => {
+                const e = map.get(n) || { apt: n, months: [], amount: 0 };
+                e.months.push(planKeyLabel(key));
+                e.amount += usualAptAmount(sorted, n, key);
+                map.set(n, e);
             });
-            const avgNet = netChanges.length ? netChanges.reduce((s, v) => s + v, 0) / netChanges.length : 0;
-            if (avgNet < 0 && fund.balance > 0) {
-                const monthsToZero = fund.balance / -avgNet;
-                if (monthsToZero <= AGENT_CONFIG.reserveDepletionWarnMonths) {
-                    out.insights.push(ins('danger', `إذا استمر معدل الصرف الحالي، سيصل صندوق الطوارئ إلى مستوى خطر خلال ${Math.max(1, Math.floor(monthsToZero))} أشهر تقريبًا (متوسط استنزاف ${Math.abs(avgNet).toFixed(0)} ر.س/شهر).`));
-                }
-            }
+        });
+        return [...map.values()].sort((a, b) => a.apt - b.apt);
+    }
 
-            // ٣) التزام المصعد المتراكم — دفعة ربع سنوية تقترب/تستحق
-            const elevCum = getElevatorCumulativeNow();
-            // العقد الحالي من الإعدادات، لا من الحقل المخفي (قد يحمل عقد شهر قديم مفتوح للتعديل)
-            const annualContract = parseFloat((document.getElementById('elevator_annual_contract_settings') || document.getElementById('elevator_annual_contract') || {}).value) || 0;
-            const quarterly = (annualContract / 12) * 3;
-            if (quarterly > 0 && elevCum >= quarterly) {
-                out.insights.push(ins('warning', `التزام صيانة المصعد المتراكم بلغ ${elevCum.toFixed(0)} ر.س — تجاوز قيمة الدفعة الربع سنوية (${quarterly.toFixed(0)} ر.س). جهّز سيولة الدفعة القادمة.`));
-            } else if (elevCum > 0) {
-                out.insights.push(ins('info', `التزام المصعد المتراكم حاليًا ${elevCum.toFixed(0)} ر.س (لم يبلغ بعد قيمة الدفعة الربع سنوية ${quarterly.toFixed(0)} ر.س).`));
-            }
+    function buildAdvisorSummary(now = new Date()) {
+        const sorted = getSortedHistory();
+        if (!sorted.length) return null;
+        const C = ADVISOR_CONFIG, cards = [], actions = [];
+        const f = getFreeCashBreakdown(), fund = computeEmergencyFundState();
+        const latest = sorted[sorted.length - 1], key = planMonthKey(latest), label = planKeyLabel(key);
+        const add = (title, level, pill, text) => cards.push({ title, level, pill, text });
 
-            // ٤) عجز متكرر — أشهر صافيها سالب ضمن آخر 6
-            const deficitMonths = window.filter(r => (r.surp || 0) < 0);
-            if (deficitMonths.length >= 2) {
-                out.insights.push(ins('danger', `تكرار العجز: ${deficitMonths.length} أشهر بصافي سالب ضمن آخر ${window.length} أشهر — نمط يستدعي مراجعة الرسوم أو المصاريف.`));
-            }
-
-            // ٥) تأخر مزمن لنفس الشقة عبر أشهر متتالية
-            const chronic = ctx.chronicUnpaid;
-            if (chronic.length > 0) {
-                out.insights.push(ins('warning', `تأخر مزمن: ${chronic.map(n => 'شقة ' + n).join('، ')} لم تسدد في آخر ${AGENT_CONFIG.chronicUnpaidMonths} أشهر متتالية — تستحق متابعة مباشرة.`));
-            }
-
-            if (out.insights.length === 0) {
-                out.insights.push(ins('success', 'لم يرصد وكيل المخاطر أي إشارات خطر حالية. الوضع مطمئن.'));
-            }
-            return out;
+        // ١) آخر شهر
+        const net = Number(latest.surp) || 0, b = latest.breakdown || {};
+        const draw = (fund.drawsByMonth || {})[`${Math.floor(key / 12)}|${latest.month}`] || 0;
+        const recent = sorted.slice(-C.lookbackRecords), deficits = recent.filter(r => (Number(r.surp) || 0) < 0).length;
+        if (net >= 0) {
+            add(`صافي ${label}`, 'success', 'فائض', `دخل ${advisorMoney(latest.rev || 0)} ومصاريف ${advisorMoney(latest.exp || 0)}، والصافي ${advisorMoney(net)}.`);
+        } else {
+            const causes = [b.otherTotal > 0 ? `مصاريف أخرى ${advisorMoney(b.otherTotal)}` : '', latest.emerg > 0 ? `طوارئ ${advisorMoney(latest.emerg)}` : ''].filter(Boolean).join(' و');
+            add(`صافي ${label}`, draw > 0 ? 'danger' : 'warning', 'عجز',
+                `المصاريف زادت على الدخل بمقدار ${advisorMoney(net)}${causes ? `، منها ${causes}` : ''}. ` +
+                (draw > 0 ? `سُحب ${advisorMoney(draw)} من صندوق الطوارئ لتغطيته.` : 'غطّاه الفائض المتراكم.'));
         }
-    };
+        if (deficits >= 2) add('عجز متكرر', 'warning', `${deficits} أشهر`.replace('2 أشهر', 'شهران'), `ضمن آخر ${recent.length} أشهر مسجلة. راجع المصاريف الأخرى أو الرسوم.`);
 
-    // -------------------- الوكيل ٣: وكيل التحصيل --------------------
-    const PaymentCollectionAgent = {
-        icon: '<svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>', name: 'وكيل التحصيل',
-        run(ctx) {
-            const out = { insights: [], unpaid: [], reminderText: '', latest: null };
-            const hist = ctx.sorted;
-            if (hist.length === 0) {
-                out.insights.push(ins('info', 'لا يوجد شهر مسجّل لتحليل التحصيل.'));
-                return out;
-            }
-            const latest = hist[hist.length - 1];
-            out.latest = latest;
-            const unpaid = getUnpaidAptNumbersFromRecord(latest);
-
-            if (unpaid === null) {
-                out.insights.push(ins('info', `شهر ${latest.month} ${latest.year || ''} حُفظ قبل تفعيل تتبع الشقق التفصيلي — لا تتوفر قائمة متأخرين دقيقة.`));
-                return out;
-            }
-
-            const total = getApartmentCount();
-            const paidCount = total - unpaid.length;
-            const rate = (paidCount / total) * 100;
-            const fee = getDefaultAptFee();
-            const estUncollected = unpaid.length * fee;
-            out.unpaid = unpaid;
-
-            if (unpaid.length === 0) {
-                out.insights.push(ins('success', `✅ تحصيل كامل لشهر ${latest.month} ${latest.year || ''} — كل الشقق الـ${total} سدّدت. لا حاجة لأي تذكير.`));
-                return out;
-            }
-
-            out.insights.push(ins('warning', `نسبة التحصيل ${rate.toFixed(0)}% — ${unpaid.length} شقة متأخرة عن شهر ${latest.month} ${latest.year || ''}.`));
-            out.insights.push(ins('info', `المتأخرات المقدّرة ≈ ${estUncollected.toFixed(0)} ر.س (${unpaid.length} × ${fee.toFixed(0)} ر.س رسم افتراضي).`));
-            out.insights.push(ins('action', 'الشقق المتأخرة: ' + unpaid.map(n => '🔴 شقة ' + n).join('، ')));
-
-            // رسالة واتساب جاهزة (مسودة — لا تُرسل تلقائيًا، المدير يراجع ويضغط)
-            const aptList = unpaid.map(n => `🔴 شقة ${n}`).join('\n');
-            out.reminderText = `تذكير بسداد رسوم ${getPropertyName()} — شهر ${latest.month} ${latest.year || ''}\n\n` +
-                `الشقق التالية لم يُسجَّل سداد رسومها حتى الآن:\n${aptList}\n\n` +
-                `يُرجى المبادرة بالسداد في أقرب وقت ممكن. شاكر تعاونكم.` +
-                getManagerSignatureText();
-            return out;
+        // ٢) صندوق الطوارئ — الحكم على الرقم المقرّب نفسه الذي يُعرض، حتى لا يتناقض النص مع الحكم
+        const avgBase = sorted.reduce((s, r) => s + advisorBaseExpenses(r), 0) / sorted.length;
+        if (avgBase > 0) {
+            const months = Math.round(f.emergency / avgBase * 10) / 10;
+            const building = sorted.length < C.fundBuildingRecords && months < C.fundSafeMonths;
+            const level = building ? 'info' : months < C.fundDangerMonths ? 'danger' : months < C.fundSafeMonths ? 'warning' : 'success';
+            const target = months < C.fundSafeMonths ? C.fundSafeMonths : C.fundTargetMonths;
+            const gap = avgBase * target - f.emergency;
+            add('صندوق الطوارئ', level, building ? 'قيد البناء' : level === 'danger' ? 'ضعيف' : level === 'warning' ? 'يحتاج تعزيز' : months >= C.fundTargetMonths ? 'قوي' : 'جيد',
+                (f.emergency < 1 ? 'الصندوق فارغ.' : `${advisorMoney(f.emergency)} تغطي المصاريف الثابتة نحو ${advisorMonths(months)} لو توقف التحصيل (متوسطها ${advisorMoney(avgBase)} شهريًا: حارس وكهرباء وماء ونظافة).`) +
+                (gap > 0 ? `\nالهدف التالي ${advisorMonths(target)}: ${advisorMoney(avgBase * target)}، باقي ${advisorMoney(gap)}.` : ''));
+            if (level === 'danger') actions.push('أجّل المصاريف غير الضرورية حتى يتعزز صندوق الطوارئ.');
         }
-    };
-
-    // -------------------- الوكيل ٤: وكيل التقارير --------------------
-    // يدمج مخرجات الوكلاء الثلاثة في ملخص إداري واحد جاهز لاجتماع الملاك / المشاركة عبر واتساب.
-    const ReportGeneratorAgent = {
-        icon: '<svg class="icon" aria-hidden="true"><use href="#i-printer"/></svg>', name: 'وكيل التقارير',
-        run(ctx, financial, risk, collection) {
-            const hist = ctx.sorted;
-            const latest = hist.length ? hist[hist.length - 1] : null;
-            const year = getHomeYear();
-            const lines = [];
-            lines.push(`📊 الملخص الإداري — ${getPropertyName()}`);
-            if (latest) lines.push(`آخر شهر مسجّل: ${latest.month} ${latest.year || ''}`);
-            lines.push(`الحالة المالية العامة: ${financial.status}`);
-            lines.push('');
-            lines.push(`• الفائض السنوي الصافي (${year}): ${getAnnualTotalForYear(year).toFixed(0)} ر.س`);
-            lines.push(`• رصيد صندوق الطوارئ: ${ctx.fund.balance.toFixed(0)} ر.س`);
-            lines.push(`• التزام المصعد المتراكم: ${getElevatorCumulativeNow().toFixed(0)} ر.س`);
-            lines.push(`• النقد الحر (المتاح للصرف بأمان): ${getFreeCashBreakdown().free.toFixed(0)} ر.س`);
-            if (collection.unpaid && collection.unpaid.length) {
-                lines.push(`• شقق متأخرة: ${collection.unpaid.length} (${collection.unpaid.map(n => 'شقة ' + n).join('، ')})`);
-            } else if (latest && getUnpaidAptNumbersFromRecord(latest) !== null) {
-                lines.push('• التحصيل: مكتمل ✅');
-            }
-
-            // أبرز المخاطر (أقصى 3)
-            const topRisks = risk.insights.filter(i => i.level === 'danger' || i.level === 'warning').slice(0, 3);
-            if (topRisks.length) {
-                lines.push('');
-                lines.push('أبرز التنبيهات:');
-                topRisks.forEach(r => lines.push(`- ${r.text}`));
-            }
-
-            // توصيات مركّبة مبنية على المخرجات فعليًا
-            const recs = [];
-            if (financial.statusLevel === 'danger') recs.push('مراجعة عاجلة لبنية الإيرادات مقابل المصاريف الثابتة.');
-            if (collection.unpaid && collection.unpaid.length) recs.push('إرسال تذكير سداد للشقق المتأخرة عبر وكيل التحصيل.');
-            if (risk.insights.some(i => i.text.includes('المصعد'))) recs.push('حجز سيولة دفعة المصعد الربع سنوية القادمة.');
-            if (risk.insights.some(i => i.level === 'danger' && i.text.includes('احتياطي'))) recs.push('تعزيز صندوق الطوارئ قبل أي صرف تحسيني غير ضروري.');
-            if (recs.length === 0) recs.push('الوضع منضبط — واصل التسجيل الشهري المنتظم والنسخ الاحتياطي الدوري.');
-            lines.push('');
-            lines.push('التوصيات:');
-            recs.forEach(r => lines.push(`✔️ ${r}`));
-
-            const sig = getManagerSignatureText();
-            const briefText = lines.join('\n') + (sig ? sig : '');
-            return { insights: [ins('info', 'تم تجهيز ملخص إداري موحّد جاهز للمشاركة أو الطباعة.')], briefText, recs };
-        }
-    };
-
-    // -------------------- المنسّق (Orchestrator) --------------------
-    // يجمع لقطة البيانات مرة واحدة، ثم يشغّل الوكلاء الأربعة بالترتيب (تحليل → مخاطر → تحصيل → تقرير).
-    function runAgentsPipeline() {
-        const sorted = agentsSortedHistory();
-        const fund = computeEmergencyFundState();
-
-        // احتساب التأخر المزمن: شقق متأخرة في آخر N أشهر متتالية (لها بيانات تفصيلية)
-        const recentDetailed = sorted.slice(-AGENT_CONFIG.chronicUnpaidMonths)
-            .map(r => getUnpaidAptNumbersFromRecord(r))
-            .filter(u => u !== null);
-        let chronicUnpaid = [];
-        if (recentDetailed.length === AGENT_CONFIG.chronicUnpaidMonths && recentDetailed.length > 0) {
-            chronicUnpaid = recentDetailed[0].filter(apt => recentDetailed.every(list => list.includes(apt)));
+        if (f.free < 0) {
+            add('المتاح للصرف', 'danger', 'سالب', `الالتزامات المحجوزة أعلى من النقد بمقدار ${advisorMoney(f.free)}.`);
+            actions.push('أوقف أي صرف جديد حتى يعود المتاح موجبًا.');
         }
 
-        const ctx = { sorted, fund, chronicUnpaid };
-        const financial = FinancialAnalystAgent.run(ctx);
-        const risk = RiskDetectionAgent.run(ctx);
-        const collection = PaymentCollectionAgent.run(ctx);
-        const report = ReportGeneratorAgent.run(ctx, financial, risk, collection);
-        return { financial, risk, collection, report };
+        // ٣) المصعد — المبلغ المتراكم محجوز أصلًا من المتاح
+        const contract = parseFloat((document.getElementById('elevator_annual_contract_settings') || document.getElementById('elevator_annual_contract') || {}).value) || 0;
+        const quarterly = contract / 4;
+        if (quarterly > 0) {
+            const due = f.elevatorDue >= quarterly - 0.005;
+            add('دفعة المصعد', due ? 'action' : 'success', due ? 'حان وقتها' : 'قيد الحجز', `المحجوز ${advisorMoney(f.elevatorDue)}، وقيمة الدفعة ${advisorMoney(quarterly)}.`);
+            if (due) actions.push(`ادفع دفعة المصعد ${advisorMoney(quarterly)}${f.free >= 0 ? '، ومبلغها محجوز' : ''}. ثم سجّلها في التطبيق.`);
+        }
+
+        // ٤) التحصيل
+        const late = getLateApartments(sorted, now), unpaid = getUnpaidAptNumbersFromRecord(latest);
+        if (unpaid) {
+            const total = latest.apts.length, paid = total - unpaid.length, overdue = isCollectionOverdue(key, now);
+            const started = key <= periodKey(now.getFullYear(), now.getMonth());
+            // بعد انتهاء المهلة تكفي بطاقة "شقق متأخرة" أدناه، بلا تكرار
+            if (!unpaid.length || !overdue) add(`تحصيل ${label}`, unpaid.length ? 'info' : 'success', `${paid} من ${total}`,
+                !unpaid.length ? 'كل الشقق سددت.' : `${started ? '' : 'الشهر لم يبدأ بعد. '}مهلة السداد حتى يوم ${C.lateAfterDay}، ولا تُعد الشقق الباقية متأخرة قبلها.`);
+        }
+        let reminderText = '';
+        if (late.length) {
+            const sum = late.reduce((s, x) => s + x.amount, 0);
+            add('شقق متأخرة', 'warning', advisorApts(late.length),
+                late.map(x => `شقة ${x.apt}: ${advisorMoney(x.amount)} (${x.months.join('، ')})`).join('\n') + `\nالمتوقع تحصيله ${advisorMoney(sum)}، حسب ما تدفعه كل شقة عادةً.`);
+            actions.push(`ذكّر ${late.length === 1 ? 'الشقة المتأخرة' : 'الشقق المتأخرة'} بالسداد (المتوقع ${advisorMoney(sum)}).`);
+            reminderText = `تذكير بسداد رسوم ${getPropertyName()}\n\nالشقق التالية لم يُسجَّل سداد رسومها حتى الآن:\n` +
+                late.map(x => `🔴 شقة ${x.apt} — ${x.months.join('، ')}`).join('\n') +
+                `\n\nيُرجى المبادرة بالسداد في أقرب وقت ممكن. شاكر تعاونكم.` + getManagerSignatureText();
+        }
+
+        // ٥) مصروف ثابت ارتفع عن متوسط الأشهر السابقة
+        const prev = sorted.slice(-1 - C.expenseWindow, -1);
+        [['elec', 'الكهرباء'], ['water', 'المياه'], ['guard', 'راتب الحارس'], ['clean', 'مواد النظافة']].forEach(([k, name]) => {
+            const avg = prev.length ? prev.reduce((s, r) => s + ((r.breakdown && r.breakdown[k]) || 0), 0) / prev.length : 0;
+            const cur = b[k] || 0, pct = avg > 0 ? (cur - avg) / avg * 100 : 0;
+            if (cur - avg < C.expenseMinChange || pct < C.expenseRisePercent) return;
+            const seasonal = k === 'elec' && C.summerMonths.includes(latest.month);
+            add(`ارتفاع ${name}`, pct >= C.expenseSpikePercent && !seasonal ? 'warning' : 'info', `+${pct.toFixed(0)}%`,
+                `من متوسط ${advisorMoney(avg)} إلى ${advisorMoney(cur)}.${seasonal ? ' متوقع في الصيف بسبب التكييف.' : ''}`);
+        });
+
+        const level = cards.some(c => c.level === 'danger') ? 'danger' : cards.some(c => c.level === 'warning') ? 'warning' : 'success';
+        const status = { danger: 'يحتاج تدخلًا', warning: 'يحتاج متابعة', success: 'مستقر' }[level];
+        const rank = { danger: 0, warning: 1, action: 2, info: 3, success: 4 };
+        cards.sort((x, y) => rank[x.level] - rank[y.level]);
+        return { level, status, surplus: f.cash, free: f.free, actions, cards, late, reminderText };
     }
 
     // -------------------- طبقة العرض --------------------
-    const AGENT_LEVEL_STYLE = {
-        success: { bg: 'var(--success-soft-bg)', tx: 'var(--success-soft-text)', bd: 'var(--success-color)' },
-        info:    { bg: 'var(--info-bg)',         tx: 'var(--info-text)',         bd: 'var(--primary-color)' },
-        warning: { bg: 'var(--warn-soft-bg)',    tx: 'var(--warn-soft-text)',    bd: 'var(--warning-color)' },
-        danger:  { bg: 'var(--danger-soft-bg)',  tx: 'var(--danger-soft-text)',  bd: 'var(--danger-color)' },
-        action:  { bg: 'var(--field-bg)',        tx: 'var(--text-color)',        bd: 'var(--primary-color)' }
+    const ADVISOR_LEVEL_STYLE = {
+        success: { bg: 'var(--success-soft-bg)', tx: 'var(--success-soft-text)' },
+        info:    { bg: 'var(--field-bg)',        tx: 'var(--info-blue-text)' },
+        action:  { bg: 'var(--field-bg)',        tx: 'var(--info-blue-text)' },
+        warning: { bg: 'var(--warn-soft-bg)',    tx: 'var(--warn-soft-text)' },
+        danger:  { bg: 'var(--danger-soft-bg)',  tx: 'var(--danger-soft-text)' }
     };
-
-    function renderAgentInsight(i) {
-        const s = AGENT_LEVEL_STYLE[i.level] || AGENT_LEVEL_STYLE.info;
-        return `<div style="background:${s.bg}; color:${s.tx}; border-right:4px solid ${s.bd}; border-radius:8px; padding:9px 11px; margin:6px 0; font-size:12.5px; line-height:1.7; white-space:pre-wrap;">${escapeHtml(i.text)}</div>`;
+    function advisorPill(text, level) {
+        const s = ADVISOR_LEVEL_STYLE[level];
+        return `<span class="pill" style="background:${s.bg}; color:${s.tx};">${escapeHtml(text)}</span>`;
     }
 
-    function agentStatusPill(status, level) {
-        const s = AGENT_LEVEL_STYLE[level] || AGENT_LEVEL_STYLE.info;
-        return `<span style="background:${s.bg}; color:${s.tx}; border:1px solid ${s.bd}; border-radius:20px; padding:2px 10px; font-size:11px; font-weight:800;">${escapeHtml(status)}</span>`;
+    let _lastAdvisorReminder = '';
+
+    function openAdvisorSummary() {
+        const r = buildAdvisorSummary();
+        if (!r) { showToast('اعتمد شهرًا واحدًا على الأقل ليظهر الملخص.'); return; }
+        _lastAdvisorReminder = r.reminderText;
+        const s = ADVISOR_LEVEL_STYLE[r.level];
+        openBottomSheet(`
+            <h2 style="margin:0 0 12px 0; font-size:18px;">ملخص المستشار المالي</h2>
+            <div style="background:${s.bg}; border-radius:12px; padding:14px;">
+                <div style="color:${s.tx}; font-weight:800; font-size:17px;">الوضع: ${r.status}</div>
+                <div style="font-size:15px; line-height:1.8; margin-top:4px;">الفائض التراكمي <strong>${fmtMoney(r.surplus)}</strong> ر.س، والمتاح منه للصرف <strong>${fmtMoney(r.free)}</strong> ر.س.</div>
+            </div>
+            <h3 style="margin:18px 0 6px 0; font-size:16px;">المطلوب الآن</h3>
+            ${r.actions.length
+                ? `<ul style="margin:0; padding-right:20px; font-size:15px; line-height:1.9;">${r.actions.map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul>`
+                : `<p style="margin:0; font-size:15px;">لا يوجد إجراء مطلوب.</p>`}
+            ${r.reminderText ? `<button type="button" class="btn btn-whatsapp" onclick="shareAdvisorReminder()" style="margin-top:10px;"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg> تذكير الشقق المتأخرة عبر واتساب</button>` : ''}
+            <h3 style="margin:18px 0 0 0; font-size:16px;">التفاصيل</h3>
+            ${r.cards.map(c => `
+                <div style="padding:12px 0; border-bottom:1px solid var(--border-soft);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><strong style="font-size:15px;">${escapeHtml(c.title)}</strong>${advisorPill(c.pill, c.level)}</div>
+                    <div style="font-size:14px; line-height:1.8; color:var(--muted-text); white-space:pre-line; margin-top:4px;">${escapeHtml(c.text)}</div>
+                </div>`).join('')}
+            <p class="section-note" style="margin:12px 0;">ملخص داخلي لك فقط، محسوب على جهازك.</p>
+            <button type="button" class="btn btn-outline" onclick="closeBottomSheet()">إغلاق</button>`);
+        refreshAdvisorBadge();
     }
 
-    // نتائج آخر تشغيل — تُستخدم لأزرار الإجراء (مشاركة الملخص/التذكير)
-    let _lastAgentsRun = null;
-
-    function agentCardBlock(icon, name, bodyHTML, headerExtra) {
-        return `
-            <div style="background:var(--card-bg); border:1px solid var(--border-soft); border-radius:12px; padding:12px 14px; margin-bottom:12px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
-                    <div style="font-weight:800; color:var(--brand-text); font-size:15px; display:flex; align-items:center; gap:8px;">${icon} ${name}</div>
-                    <div>${headerExtra || ''}</div>
-                </div>
-                ${bodyHTML}
-            </div>`;
+    function shareAdvisorReminder() {
+        if (_lastAdvisorReminder) window.open(`https://wa.me/?text=${encodeURIComponent(_lastAdvisorReminder)}`, '_blank');
     }
 
-    function runLocalAgents() {
-        const r = runAgentsPipeline();
-        _lastAgentsRun = r;
-
-        const finBody = r.financial.insights.map(renderAgentInsight).join('');
-        const riskBody = r.risk.insights.map(renderAgentInsight).join('');
-
-        let collBody = r.collection.insights.map(renderAgentInsight).join('');
-        if (r.collection.reminderText) {
-            collBody += `<button type="button" class="btn btn-whatsapp" onclick="shareAgentCollectionReminder()" style="margin-top:6px;"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg> إرسال تذكير سداد عبر واتساب</button>`;
-        }
-
-        let repBody = r.report.insights.map(renderAgentInsight).join('');
-        repBody += `<div style="display:flex; gap:8px; margin-top:6px;">
-            <button type="button" class="btn btn-whatsapp" onclick="shareAgentBrief()" style="flex:1; margin-top:0;"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg> مشاركة الملخص</button>
-            <button type="button" class="btn btn-outline" onclick="printAgentBrief()" style="flex:1; margin-top:0;"><svg class="icon" aria-hidden="true"><use href="#i-printer"/></svg> طباعة</button>
-        </div>`;
-
-        const html = `
-            <h2 style="margin-top:0; display:flex; align-items:center; gap:8px;"><svg class="icon" aria-hidden="true"><use href="#i-council"/></svg> مجلس المستشارين الماليين — ${escapeHtml(getPropertyName())}</h2>
-            <p style="font-size:11.5px; color:var(--muted-text); margin:0 0 12px 0;">جلسة تحليل فورية محلية — بلا إنترنت. انعقدت الآن.</p>
-            ${agentCardBlock(FinancialAnalystAgent.icon, FinancialAnalystAgent.name, finBody, agentStatusPill(r.financial.status, r.financial.statusLevel))}
-            ${agentCardBlock(RiskDetectionAgent.icon, RiskDetectionAgent.name, riskBody)}
-            ${agentCardBlock(PaymentCollectionAgent.icon, PaymentCollectionAgent.name, collBody)}
-            ${agentCardBlock(ReportGeneratorAgent.icon, ReportGeneratorAgent.name, repBody)}
-        `;
-        openBottomSheet(html);
-        refreshLocalAgentsBadge();
-    }
-
-    function shareAgentCollectionReminder() {
-        if (!_lastAgentsRun || !_lastAgentsRun.collection.reminderText) return;
-        const url = `https://wa.me/?text=${encodeURIComponent(_lastAgentsRun.collection.reminderText)}`;
-        window.open(url, '_blank');
-    }
-
-    function shareAgentBrief() {
-        if (!_lastAgentsRun || !_lastAgentsRun.report.briefText) return;
-        const url = `https://wa.me/?text=${encodeURIComponent(_lastAgentsRun.report.briefText)}`;
-        window.open(url, '_blank');
+    // سطر الحالة على بطاقة الواجهة
+    function refreshAdvisorBadge() {
+        const badge = document.getElementById('advisor_badge');
+        if (!badge) return;
+        let r;
+        try { r = buildAdvisorSummary(); } catch (e) { return; }
+        const s = r ? ADVISOR_LEVEL_STYLE[r.level] : { bg: 'var(--field-bg)', tx: 'var(--muted-text)' };
+        badge.style.background = s.bg; badge.style.color = s.tx;
+        const n = r ? r.actions.length : 0;
+        badge.innerText = !r ? 'اعتمد شهرًا لبدء التحليل'
+            : `الوضع: ${r.status}${n ? ` · ${n === 1 ? 'إجراء واحد مطلوب' : n === 2 ? 'إجراءان مطلوبان' : `${n} إجراءات مطلوبة`}` : ''}`;
     }
 
     // نقطة طباعة موحّدة لكل تقارير PDF: تغلّف المحتوى بحاوية تضيف "برمجة Fahad Mobarki" بأسفل كل صفحة
@@ -7037,47 +6835,9 @@ ${planAnnualText(year)}
         window.print();
     }
 
-    function printAgentBrief() {
-        if (!_lastAgentsRun || !_lastAgentsRun.report.briefText) return;
-        const area = document.getElementById('print_report_area');
-        if (!area) return;
-        const safe = _lastAgentsRun.report.briefText
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        printWithCredit(`<div style="font-family:'Cairo',sans-serif; direction:rtl; white-space:pre-wrap; font-size:14px; line-height:1.9; color:#000;">${safe}</div>`);
-    }
-
-    // شارة موجزة على بطاقة الدخول: عدد التنبيهات الحمراء/الصفراء دون فتح اللوحة
-    function refreshLocalAgentsBadge() {
-        const badge = document.getElementById('local_agents_badge');
-        if (!badge) return;
-        const hist = readHistory();
-        if (!hist.length) {
-            badge.style.background = 'var(--field-bg)';
-            badge.style.color = 'var(--muted-text)';
-            badge.innerText = 'لا توجد بيانات بعد — اعتمد شهرًا لبدء التحليل';
-            return;
-        }
-        let r;
-        try { r = runAgentsPipeline(); } catch (e) { return; }
-        const all = [...r.financial.insights, ...r.risk.insights, ...r.collection.insights];
-        const dangers = all.filter(i => i.level === 'danger').length;
-        const warnings = all.filter(i => i.level === 'warning').length;
-        const s = AGENT_LEVEL_STYLE;
-        if (dangers > 0) {
-            badge.style.background = s.danger.bg; badge.style.color = s.danger.tx; badge.style.borderColor = s.danger.bd;
-            badge.innerText = `${dangers} تنبيه حرج${warnings ? ` · ${warnings} تحذير` : ''} — اضغط للتفاصيل`;
-        } else if (warnings > 0) {
-            badge.style.background = s.warning.bg; badge.style.color = s.warning.tx; badge.style.borderColor = s.warning.bd;
-            badge.innerText = `${warnings} تحذير — اضغط للتفاصيل`;
-        } else {
-            badge.style.background = s.success.bg; badge.style.color = s.success.tx; badge.style.borderColor = s.success.bd;
-            badge.innerText = `الوضع مطمئن — لا تنبيهات حالية`;
-        }
-    }
-
     // تحديث الشارة عند اكتمال تحميل الصفحة (إضافي وغير مُخِلّ بأي onload قائم)
     (function initLocalAgentsBadge() {
-        const kick = () => { try { refreshLocalAgentsBadge(); } catch (e) {} };
+        const kick = () => { try { refreshAdvisorBadge(); } catch (e) {} };
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', () => setTimeout(kick, 300));
         } else {
