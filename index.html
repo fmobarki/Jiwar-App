@@ -906,6 +906,10 @@
                     <label for="budget_year">السنة</label>
                     <input type="number" id="budget_year" lang="en" dir="ltr" inputmode="numeric" min="2020" max="2100">
                 </div>
+                <div id="month_year_hint" role="alert" style="display:none; margin:0 0 12px 0; background:var(--warn-soft-bg); color:var(--warn-soft-text); border-radius:var(--radius-field); padding:10px 12px; font-size:14px; font-weight:700;">
+                    <span id="month_year_hint_text"></span>
+                    <button type="button" class="btn btn-outline btn-sm" id="month_year_hint_btn" onclick="useSuggestedYear()" style="margin-top:8px;"></button>
+                </div>
                 <button type="button" onclick="clearForNewMonth()" class="btn-secondary-small"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg> تصفير الشهر يدويًا</button>
             </div>
 
@@ -984,11 +988,12 @@
                 <p id="home_draw_note" style="display:none; margin:0; font-size:13px; font-weight:700; color:var(--warn-soft-text); background:var(--warn-soft-bg); border-radius:var(--radius-field); padding:8px 10px;"></p>
             </section>
 
-            <section class="card month-card" aria-label="تسجيل الشهر الحالي">
+            <section class="card month-card" aria-label="آخر شهر مسجّل">
                 <div class="row"><span class="title" id="home_month_title">—</span><span class="pill warn" id="home_month_status">غير مسجّل</span></div>
                 <div class="row" style="margin-top:8px;"><span class="muted" id="home_month_count">—</span><span style="font-weight:700; white-space:nowrap;"><span id="home_month_amount" style="direction:ltr; display:inline-block;">0</span> ر.س</span></div>
                 <div class="progress" aria-hidden="true"><span id="home_month_progress" style="width:0%"></span></div>
-                <button type="button" class="btn btn-primary editor-only" id="home_month_btn" onclick="openCurrentMonthEntry()">سجّل الشهر</button>
+                <button type="button" class="btn btn-primary editor-only" id="home_month_btn" onclick="openHomeMonthEntry()">سجّل الشهر</button>
+                <button type="button" class="btn btn-outline editor-only" id="home_next_month_btn" onclick="openNextMonthEntry()" style="display:none;"></button>
             </section>
 
             <section class="card" id="home_plan_card" aria-label="خطة الصيانة" style="display:none;">
@@ -998,7 +1003,7 @@
             </section>
 
             <section class="stat-grid" aria-label="الأرصدة">
-                <div class="stat-tile" id="home_tile_annual"><span class="lbl">الفائض السنوي</span><span class="val" id="home_annual">0</span></div>
+                <div class="stat-tile" id="home_tile_annual"><span class="lbl" id="home_annual_label">الفائض السنوي</span><span class="val" id="home_annual">0</span></div>
                 <div class="stat-tile"><span class="lbl">صندوق الطوارئ</span><span class="val" id="home_emergency" style="color:var(--success-soft-text);">0</span></div>
                 <div class="stat-tile"><span class="lbl">المصعد المستحق</span><span class="val" id="home_elevator" style="color:var(--info-blue-text);">0</span></div>
             </section>
@@ -1022,7 +1027,7 @@
 
             <div>
                 <h2 style="font-size:15px; margin:16px 0 8px 0;">ملخص الشهر المعتمد</h2>
-                <p style="font-size:13px; font-weight:bold; color:var(--muted-text); margin:0 0 8px 0;">١) أرقام الشهر الحالي فقط</p>
+                <p style="font-size:13px; font-weight:bold; color:var(--muted-text); margin:0 0 8px 0;" id="m_month_label">١) أرقام الشهر فقط</p>
                 <div class="metrics-grid">
                     <div class="metric-box revenue">مجموع الإيرادات<span id="m_revenue">0.00</span></div>
                     <div class="metric-box base-expenses" style="display:none;">المصاريف الشهرية (بدون الطوارئ)<span id="m_base_expenses">0.00</span></div>
@@ -2532,8 +2537,8 @@
     function renderHome() {
         const heroNum = document.getElementById('home_free_cash');
         if (!heroNum || typeof getFreeCashBreakdown !== 'function') return;
-        const year = getSelectedYear();
-        const f = getFreeCashBreakdown(getCumulativeCashThroughYear(year));
+        const year = getHomeYear();
+        const f = getFreeCashBreakdown(); // كل الأشهر المسجّلة، مهما كان الشهر المفتوح للتعديل
         heroNum.innerText = fmtMoney(f.free);
         document.getElementById('home_hero').classList.toggle('risk', f.free < 0);
         const parts = [Math.max(0, f.free), Math.max(0, f.emergency), Math.max(0, f.elevatorDue), Math.max(0, f.planReserved)];
@@ -2542,10 +2547,12 @@
             document.getElementById(id).style.width = sum > 0 ? (parts[k] / sum * 100).toFixed(1) + '%' : '0%';
         });
 
-        // بطاقة الشهر الحالي الفعلي (تقويميًا)
+        // الواجهة تعرض آخر شهر مسجّل زمنيًا؛ وقبل أول تسجيل تعرض الشهر التقويمي
         const now = new Date();
-        const month = MONTHS_ORDER[now.getMonth()], y = now.getFullYear();
-        const rec = getHistoryRecordFor(month, y);
+        const rec = getLatestRecord();
+        const month = rec ? rec.month : MONTHS_ORDER[now.getMonth()];
+        const y = rec ? year : now.getFullYear();
+        applyHeaderMonth();
         const count = getApartmentCount();
         const paid = rec ? ((rec.apts && rec.apts.length) ? rec.apts.filter(v => Number(v) > 0).length : (Number(rec.paidCount) || 0)) : 0;
         document.getElementById('home_month_title').innerText = `تحصيل ${month}`;
@@ -2556,9 +2563,16 @@
         document.getElementById('home_month_amount').innerText = fmtMoney(rec ? rec.rev : 0);
         document.getElementById('home_month_progress').style.width = (count ? paid / count * 100 : 0).toFixed(0) + '%';
         document.getElementById('home_month_btn').innerText = rec ? 'تعديل الشهر' : 'سجّل الشهر';
+        // بدأ شهر جديد ولم يُسجَّل بعد: زر للشهر التالي في التسلسل حتى لا يُنسى
+        const nextKey = rec ? planMonthKey(rec) + 1 : Infinity;
+        const nextBtn = document.getElementById('home_next_month_btn');
+        nextBtn.style.display = nextKey <= periodKey(now.getFullYear(), now.getMonth()) ? '' : 'none';
+        nextBtn.innerText = Number.isFinite(nextKey) ? `سجّل ${planKeyLabel(nextKey)}` : '';
+        renderHomeMonthDetails(rec, month, y);
 
         const annual = getAnnualTotalForYear(year);
         document.getElementById('home_annual').innerText = fmtMoney(annual);
+        document.getElementById('home_annual_label').innerText = `فائض ${year}`;
         document.getElementById('home_tile_annual').classList.toggle('risk', annual < 0);
         document.getElementById('home_emergency').innerText = fmtMoney(f.emergency);
         // ملاحظة السحب التلقائي من الطوارئ لآخر شهر مسجّل
@@ -2569,6 +2583,9 @@
         document.getElementById('home_elevator').innerText = fmtMoney(getElevatorCumulativeNow());
         document.getElementById('home_plan_legend').style.display = f.planReserved > 0 ? '' : 'none';
         document.getElementById('home_plan_reserved').textContent = fmtMoney(f.planReserved);
+        // الأرصدة المتراكمة في "تفاصيل الأرقام": من الحساب مباشرة لا من نص الشاشة (كانت تظهر صفرًا عند فتح التطبيق)
+        document.getElementById('m_elevator_cumulative').innerText = f.elevatorDue.toFixed(2) + ' ر.س';
+        document.getElementById('m_reserved_funds').innerText = (f.emergency + f.elevatorDue + f.planReserved).toFixed(2);
         renderPlanCard();
         refreshPlanReport();
         enforceSingleBanner();
@@ -2586,14 +2603,96 @@
         });
     }
 
-    // زر بطاقة الشهر: يفتح الشهر الحالي الفعلي مباشرة على خطوة التحصيل
-    function openCurrentMonthEntry() {
-        const now = new Date();
-        document.getElementById('budget_month').value = MONTHS_ORDER[now.getMonth()];
-        document.getElementById('budget_year').value = now.getFullYear();
+    // عنوان الهيدر يتبع آخر شهر مسجّل، مثل بقية الواجهة
+    function applyHeaderMonth() {
+        const el = document.getElementById('app_header_month');
+        if (!el) return;
+        const rec = getLatestRecord(), now = new Date();
+        el.innerText = rec ? `${rec.month} ${getHomeYear()}` : `${MONTHS_ORDER[now.getMonth()]} ${now.getFullYear()}`;
+    }
+
+    // "تفاصيل الأرقام": أرقام آخر شهر مسجّل من السجل نفسه (كانت أصفارًا حتى أول اعتماد بعد فتح التطبيق)
+    function renderHomeMonthDetails(rec, month, year) {
+        const r = rec || {}, b = r.breakdown || {};
+        const set = (id, v) => { document.getElementById(id).innerText = (Number(v) || 0).toFixed(2) + ' ر.س'; };
+        document.getElementById('m_month_label').innerText = `١) أرقام ${month} ${year} فقط`;
+        set('m_revenue', r.rev);
+        set('m_base_expenses', (b.guard || 0) + (b.elec || 0) + (b.water || 0) + (b.clean || 0));
+        set('m_expenses', r.exp);
+        set('m_emergency', r.emerg);
+        set('m_other_expenses', b.otherTotal);
+        set('m_surplus', r.surp);
+        const draw = rec ? getReserveDrawFor(month, year) : 0;
+        document.getElementById('box_surplus').classList.toggle('risk', draw > 0);
+        const note = document.getElementById('withdrawal_note');
+        note.style.display = draw > 0 ? 'block' : 'none';
+        note.innerText = draw > 0 ? `تم السحب من الطوارئ ${fmtMoney(draw)} ر.س لتغطية المصاريف` : '';
+    }
+
+    // يفتح شهرًا محددًا مباشرة على خطوة التحصيل
+    function openMonthEntry(month, year) {
+        document.getElementById('budget_month').value = month;
+        document.getElementById('budget_year').value = year;
         handleMonthOrYearChange();
         wizardStep = 2;
         switchTab('quick');
+    }
+    function openCurrentMonthEntry() {
+        const now = new Date();
+        openMonthEntry(MONTHS_ORDER[now.getMonth()], now.getFullYear());
+    }
+    // زر بطاقة الشهر: يفتح الشهر المعروض في البطاقة
+    function openHomeMonthEntry() {
+        const rec = getLatestRecord();
+        if (rec) openMonthEntry(rec.month, getHomeYear()); else openCurrentMonthEntry();
+    }
+    function openNextMonthEntry() {
+        const rec = getLatestRecord();
+        if (!rec) { openCurrentMonthEntry(); return; }
+        const key = planMonthKey(rec) + 1;
+        openMonthEntry(MONTHS_ORDER[key % 12], Math.floor(key / 12));
+    }
+
+    // ===== تنبيه السنة غير المتوقعة =====
+    // عند اختيار شهر غير مسجّل: لو نفس الشهر في سنة أخرى أقرب لتسلسل السجل، نقترحها قبل إدخال البيانات
+    // (مثال: اختيار يناير في نهاية ديسمبر 2026 مع بقاء السنة 2026).
+    let confirmedOddMonthKey = null;
+    function getSuggestedYear(month, year) {
+        const latest = getLatestRecord();
+        if (!latest || getHistoryRecordFor(month, year)) return null;
+        const now = new Date();
+        const expected = planMonthKey(latest) + 1;
+        const limit = Math.max(expected, periodKey(now.getFullYear(), now.getMonth()) + 1);
+        const idx = MONTHS_ORDER.indexOf(month), base = Math.floor(expected / 12);
+        const distance = y => Math.abs(periodKey(y, idx) - expected);
+        const best = [base - 1, base, base + 1].filter(y => periodKey(y, idx) <= limit)
+            .sort((a, b) => distance(a) - distance(b))[0];
+        return best !== undefined && best !== year && distance(best) < distance(year) ? best : null;
+    }
+    function renderYearHint() {
+        const box = document.getElementById('month_year_hint');
+        const month = document.getElementById('budget_month').value, year = getSelectedYear();
+        const suggested = getSuggestedYear(month, year);
+        box.style.display = suggested ? '' : 'none';
+        if (!suggested) return;
+        document.getElementById('month_year_hint_text').innerText = `${month} ${year} خارج تسلسل سجلك. هل تقصد ${month} ${suggested}؟`;
+        document.getElementById('month_year_hint_btn').innerText = `استخدم ${month} ${suggested}`;
+    }
+    function useSuggestedYear() {
+        const suggested = getSuggestedYear(document.getElementById('budget_month').value, getSelectedYear());
+        if (!suggested) return;
+        document.getElementById('budget_year').value = suggested;
+        handleMonthOrYearChange();
+        updateWizardFooter();
+    }
+    function confirmSelectedYear() {
+        const month = document.getElementById('budget_month').value, year = getSelectedYear();
+        const suggested = getSuggestedYear(month, year);
+        const key = periodKey(year, MONTHS_ORDER.indexOf(month));
+        if (!suggested || confirmedOddMonthKey === key) return true;
+        if (!confirm(`اخترت ${month} ${year}، والأقرب لتسلسل سجلك ${month} ${suggested}.\nهل تريد المتابعة على ${month} ${year}؟`)) return false;
+        confirmedOddMonthKey = key;
+        return true;
     }
 
     // ===== المرحلة 4: معالج تسجيل الشهر (4 خطوات) =====
@@ -2601,6 +2700,7 @@
     const WIZARD_STEP_NAMES = ['الشهر', 'التحصيل', 'المصاريف', 'المراجعة'];
 
     function wizardGo(step) {
+        if (wizardStep === 1 && Number(step) > 1 && !confirmSelectedYear()) return;
         wizardStep = Math.max(1, Math.min(4, Number(step) || 1));
         document.querySelectorAll('#tab_quick .wizard-step').forEach(el => {
             el.style.display = Number(el.dataset.step) === wizardStep ? '' : 'none';
@@ -2680,6 +2780,7 @@
         const month = document.getElementById('budget_month').value;
         const year = document.getElementById('budget_year').value;
         document.getElementById('wizard_title').innerText = `${month} ${year}`;
+        renderYearHint();
     }
 
     function renderWizardReview() {
@@ -3355,8 +3456,7 @@
         const headerEl = document.getElementById('app_header_title');
         if (headerEl) headerEl.innerText = name;
         document.title = `جوار — ${name}`;
-        const monthEl = document.getElementById('app_header_month');
-        if (monthEl) monthEl.innerText = `${MONTHS_ORDER[new Date().getMonth()]} ${new Date().getFullYear()}`;
+        applyHeaderMonth();
     }
 
     function onPropertyIdentityChange() {
@@ -3665,7 +3765,7 @@
     // النقد المتوفر في الحساب − رصيد صندوق الطوارئ − حصة المصعد المستحقة غير المدفوعة.
     // يُعرض كما هو حتى لو سالب (معلومة مهمة: النقد لا يغطي كل المحجوز). الاسم القديم للدالة باقٍ لأن مواضع كثيرة تستدعيها.
     function updateSuggestedEmergencyLimit() {
-        const f = getFreeCashBreakdown(getCumulativeCashThroughYear(getSelectedYear()));
+        const f = getFreeCashBreakdown();
         const el = document.getElementById('allowed_emergency_limit');
         if (el) el.innerText = f.free.toFixed(2);
         const detail = document.getElementById('free_cash_detail');
@@ -3797,11 +3897,6 @@
             localStorage.setItem('property_history', JSON.stringify(history));
             if (!saved.ok) showToast('⚠️ حُفظ الشهر لكن تفاصيل الشقق لم تصل للسحابة — اعتمد الشهر مرة أخرى.', { duration: 8000 });
         }
-        const surplusBox = document.getElementById('box_surplus');
-        const withdrawalNote = document.getElementById('withdrawal_note');
-        surplusBox.classList.toggle('risk', reserveDraw > 0);
-        withdrawalNote.style.display = reserveDraw > 0 ? 'block' : 'none';
-        withdrawalNote.innerText = reserveDraw > 0 ? `تم السحب من الطوارئ ${fmtMoney(reserveDraw)} ر.س لتغطية المصاريف` : '';
 
         alert(`✅ تم الاعتماد والحفظ التلقائي بنجاح لتقرير شهر (${currentMonth} ${currentYear}) في السجل التاريخي للعقار.` +
             (reserveDraw > 0 ? `\nنفد المتاح للصرف — تم السحب من الطوارئ ${fmtMoney(reserveDraw)} ر.س لتغطية المصاريف.` : ''));
@@ -3867,10 +3962,10 @@
             .reduce((sum, p) => sum + p.amount, 0);
     }
 
-    function getElevatorPaymentsCountForYear(year) {
+    function getElevatorPaymentsCountForYear(year, asOfKey = Infinity) {
         const y = year || new Date().getFullYear();
         // يشمل كل الدفعات (الحية + التاريخية الموثقة) لأنه رقم وقائعي، بخلاف الخصم المالي الذي يستثني التاريخية
-        return getElevatorPayments().filter(p => p.year === y).length;
+        return getElevatorPayments().filter(p => p.year === y && paymentKey(p) <= asOfKey).length;
     }
 
     // ملاحظة: زر/نموذج "توثيق دفعة سابقة" (addHistoricalElevatorPayment) حُذف من الواجهة بناءً على طلب المستخدم
@@ -3890,8 +3985,26 @@
     // المتاح = الرصيد الافتتاحي + كل ما لم يُودَع بالصندوق − كل المصاريف (بما فيها الأخرى) − دفعات المصعد
     // الزائدة عن حصته المحجوزة. لو نزل المتاح تحت الصفر، يُسحب الفرق تلقائيًا من الصندوق ويصبح المتاح صفرًا،
     // ويُسجَّل المبلغ المسحوب لذلك الشهر. لو لم يكفِ الصندوق، يبقى المتاح سالبًا (عجز حقيقي).
-    function computeEmergencyFundState() {
-        const history = readHistory();
+    // ===== نطاق الحساب (asOfKey) =====
+    // كل رصيد تراكمي (نقد، طوارئ، مصعد، خطة صيانة) يُحسب حتى نفس نهاية الفترة، حتى لا يُخصم حجز شهر
+    // من نقد لا يشمل تحصيله. المفتاح = السنة × 12 + رقم الشهر، و Infinity = كل المسجّل (الواجهة الرئيسية).
+    function periodKey(year, monthIdx) { return Number(year) * 12 + Number(monthIdx); }
+    function yearEndKey(year) { return periodKey(year, 11); }
+    function paymentKey(p) { const d = new Date(p.timestamp); return periodKey(d.getFullYear(), d.getMonth()); }
+
+    // آخر شهر مسجّل زمنيًا (وليس آخر شهر عُدّل) — هو مرجع الواجهة الرئيسية
+    function getLatestRecord() {
+        const sorted = getSortedHistory();
+        return sorted.length ? sorted[sorted.length - 1] : null;
+    }
+    // سنة الواجهة الرئيسية: سنة آخر شهر مسجّل، ولا تتأثر بالشهر المفتوح في شاشة التسجيل
+    function getHomeYear() {
+        const latest = getLatestRecord();
+        return (latest && Number(latest.year)) || new Date().getFullYear();
+    }
+
+    function computeEmergencyFundState(asOfKey = Infinity) {
+        const history = readHistory().filter(r => planMonthKey(r) <= asOfKey);
         const nowYear = new Date().getFullYear();
         const sorted = [...history].sort((a, b) => {
             const ya = a.year || nowYear;
@@ -3902,7 +4015,7 @@
 
         const ob = getOpeningBalance();
         const payments = getElevatorPayments()
-            .filter(p => !p.historical && Number(p.amount) > 0)
+            .filter(p => !p.historical && Number(p.amount) > 0 && paymentKey(p) <= asOfKey)
             .map(p => { const d = new Date(p.timestamp); return { key: d.getFullYear() * 12 + d.getMonth(), amount: Number(p.amount) }; })
             .sort((a, b) => a.key - b.key);
 
@@ -3912,7 +4025,7 @@
         let lastMonthDeposit = 0;
         let lastMonthDraw = 0;
         // المهام المنفّذة: تكلفتها الفعلية تُدفع من المتاح في شهر التنفيذ
-        const planSpends = readPlanTasks().filter(t => t.status === 'done' && t.actual > 0)
+        const planSpends = readPlanTasks().filter(t => t.status === 'done' && t.actual > 0 && t.closedKey <= asOfKey)
             .map(t => ({ key: t.closedKey, amount: t.actual }))
             .sort((a, b) => a.key - b.key);
         let sIdx = 0;
@@ -3983,7 +4096,7 @@
             drawsByMonth[`${y}|${item.month}`] = draw;
             monthlyNetAdvices.push(adviceBeforeOverage - overage);
         });
-        applyOpening(Infinity);
+        applyOpening(asOfKey);
         applyPaymentsUpTo(Infinity);
 
         // النصح المالي المعروض = متوسط آخر 3 أشهر محفوظة (أو كل المتاح لو أقل من 3) —
@@ -4108,10 +4221,11 @@
     }
 
     // المحجوز حاليًا = حصص المهام النشطة فقط (المنفذة والملغاة تفك الحجز)
-    function getPlanReservedNow() {
+    function getPlanReservedNow(asOfKey = Infinity) {
         const history = readHistory();
-        return readPlanTasks().filter(t => t.status === 'active')
-            .reduce((sum, t) => sum + planReservedCents(history, t.id, () => true), 0) / 100;
+        // مهمة أُغلقت بعد نهاية الفترة كانت لا تزال محجوزة وقتها
+        return readPlanTasks().filter(t => t.status === 'active' || t.closedKey > asOfKey)
+            .reduce((sum, t) => sum + planReservedCents(history, t.id, k => k <= asOfKey), 0) / 100;
     }
 
     function getPlanSpentForYear(year) {
@@ -4377,17 +4491,17 @@
     function planMonthHtml(item) {
         const shares = planSharesOf(item);
         if (!shares.length) return '';
-        const reserved = getPlanReservedNow();
+        const reserved = getPlanReservedNow(planMonthKey(item));
         return `<h3 style="margin-top:20px;">6. خطة الصيانة</h3>` + planTable(['المهمة', 'حُجز هذا الشهر', 'المطلوب'],
             shares.map(x => [escapeHtml(x.name), x.amount.toFixed(2), x.need.toFixed(2)]))
-            + `<p style="font-size:13px;">المحجوز حاليًا للمهام القائمة: <strong>${reserved.toFixed(2)} ر.س</strong> — يُخصم من المتاح للصرف ولا يغيّر صافي الشهر.</p>`;
+            + `<p style="font-size:13px;">المحجوز للمهام القائمة حتى نهاية الشهر: <strong>${reserved.toFixed(2)} ر.س</strong> — يُخصم من المتاح للصرف ولا يغيّر صافي الشهر.</p>`;
     }
 
     function planMonthText(item) {
         const shares = planSharesOf(item);
         if (!shares.length) return '';
         return `\n4) خطة الصيانة:\n` + shares.map(x => `- ${x.name}: حُجز ${x.amount.toFixed(2)} ر.س${x.need - x.amount > 0.005 ? ` (المطلوب ${x.need.toFixed(2)})` : ''}`).join('\n')
-            + `\nالمحجوز حاليًا للمهام القائمة: ${getPlanReservedNow().toFixed(2)} ر.س\n`;
+            + `\nالمحجوز للمهام القائمة حتى نهاية الشهر: ${getPlanReservedNow(planMonthKey(item)).toFixed(2)} ر.س\n`;
     }
 
     // أرقام خطة سنة: المهام التي تخصها (موعدها أو حجزها أو تنفيذها فيها)
@@ -4508,7 +4622,7 @@
     // ===== نهاية عرض خطة الصيانة =====
 
     function updateAnnualSurplus(history) {
-        const selectedYear = getSelectedYear();
+        const selectedYear = getHomeYear();
         const yearRecords = history.filter(item => (item.year || new Date().getFullYear()) === selectedYear);
         const monthlySurplusSum = yearRecords.reduce((sum, item) => sum + item.surp, 0);
         const openingBalance = getOpeningBalanceForYear(selectedYear);
@@ -4540,7 +4654,7 @@
         // منفصل تمامًا عن "الفائض السنوي" المعروض أعلاه — لا علاقة بينهما حسب القرار المعتمد.
         const fundState = computeEmergencyFundState();
         const reserveEl = document.getElementById('m_emergency_reserve');
-        if (reserveEl) reserveEl.innerText = getFreeCashBreakdown(getCumulativeCashThroughYear(getSelectedYear())).emergency.toFixed(2) + " ر.س";
+        if (reserveEl) reserveEl.innerText = getFreeCashBreakdown().emergency.toFixed(2) + " ر.س";
         const reserveBox = document.getElementById('box_emergency_reserve');
         const overageNote = document.getElementById('emergency_overage_note');
         if (reserveBox) {
@@ -4558,13 +4672,6 @@
     // خانة توعوية مجمّعة: رصيد المصعد + رصيد صندوق الطوارئ مع بعض — للعلم فقط، لا تُخصم مرة ثانية من أي إجمالي
     function updateReservedFundsBox() {
         renderHome();
-        const el = document.getElementById('m_reserved_funds');
-        if (!el) return;
-        const reserveText = document.getElementById('m_emergency_reserve');
-        const cumText = document.getElementById('m_elevator_cumulative');
-        const reserveVal = reserveText ? parseFloat(reserveText.innerText) || 0 : 0;
-        const cumVal = cumText ? parseFloat(cumText.innerText) || 0 : 0;
-        el.innerText = (reserveVal + cumVal + getPlanReservedNow()).toFixed(2) + " ر.س";
     }
 
     // ملاحظة: دالة updateFinancialGauge حُذفت بالكامل — الميزة أُلغيت نهائيًا بقرار من المستخدم،
@@ -5557,9 +5664,10 @@
 
     // النقد الحر = النقد المتوفر فعليًا − ما هو محجوز (رصيد صندوق الطوارئ + حصة المصعد المستحقة غير المدفوعة)
     // يُعرض كما هو حتى لو سالب، لأن السالب معلومة مهمة: النقد الحالي لا يغطي كل المحجوز.
-    function getFreeCashBreakdown(cash) {
-        let emergency = computeEmergencyFundState().balance || 0;
-        const elevatorDue = getElevatorCumulativeNow() || 0;
+    function getFreeCashBreakdown(asOfKey = Infinity) {
+        const cash = getCumulativeCash(asOfKey);
+        let emergency = computeEmergencyFundState(asOfKey).balance || 0;
+        const elevatorDue = getElevatorCumulativeNow(asOfKey) || 0;
         let free = cash - emergency - elevatorDue;
         // حماية إضافية: المتاح لا يُعرض سالبًا ما دام في الصندوق رصيد — الفرق يُغطّى من الصندوق
         if (free < 0 && emergency > 0) {
@@ -5567,7 +5675,7 @@
             emergency -= take; free += take;
         }
         // حجز خطة الصيانة يُخصم بعد تغطية العجز: الحجز لا يسحب من صندوق الطوارئ
-        const planReserved = getPlanReservedNow();
+        const planReserved = getPlanReservedNow(asOfKey);
         free -= planReserved;
         return { cash, emergency, elevatorDue, planReserved, free };
     }
@@ -5585,18 +5693,17 @@
     // النقد المتوفر فعليًا في الحساب حتى نهاية سنة معيّنة = مجموع صافي كل السنوات حتى هذي السنة
     // (فوائض الأشهر + الرصيد الافتتاحي − دفعات المصعد). بدونه كان النقد الحر يرجع للصفر كل يناير،
     // بينما صندوق الطوارئ وحصة المصعد المستحقة اللي تُخصم منه تراكمية عبر كل السنوات.
-    function getCumulativeCashThroughYear(year) {
-        const y = year || new Date().getFullYear();
-        const years = new Set([y]);
-        readHistory().forEach(r => years.add(r.year || new Date().getFullYear()));
-        getElevatorPayments().forEach(p => { if (p.year) years.add(p.year); });
-        readPlanTasks().forEach(t => { if (t.status === 'done') years.add(t.closedYear); });
+    function getCumulativeCash(asOfKey = Infinity) {
         const ob = getOpeningBalance();
-        if (ob && ob.year) years.add(ob.year);
-        let total = 0;
-        years.forEach(yr => { if (yr <= y) total += getAnnualTotalForYear(yr); });
-        return total;
+        const opening = (ob && Number(ob.amount) && periodKey(ob.year, 0) <= asOfKey) ? Number(ob.amount) : 0;
+        const surplus = readHistory().filter(r => planMonthKey(r) <= asOfKey).reduce((sum, r) => sum + (Number(r.surp) || 0), 0);
+        const elevatorPaid = getElevatorPayments().filter(p => !p.historical && paymentKey(p) <= asOfKey).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+        const planSpent = readPlanTasks().filter(t => t.status === 'done' && t.closedKey <= asOfKey).reduce((sum, t) => sum + t.actual, 0);
+        return opening + surplus - elevatorPaid - planSpent;
     }
+
+    // الرصيد المرحّل إلى بداية سنة = النقد المتوفر في نهاية السنة التي قبلها
+    function getCarriedCash(year) { return getCumulativeCash(yearEndKey(year - 1)); }
 
     function getAnnualTotalForYearExcludingMonth(year, excludeMonth) {
         const y = year || new Date().getFullYear();
@@ -5616,93 +5723,27 @@
         return yearRecords.reduce((sum, r) => sum + r.surp, 0) + getOpeningBalanceForYear(y);
     }
 
-    function getElevatorTotalAccruedAllTime() {
-        const history = readHistory();
-        return history.reduce((sum, item) => sum + ((item.breakdown && item.breakdown.elevator) || 0), 0);
-    }
-
     function getElevatorTotalPaidLive() {
         return getElevatorPayments()
             .filter(p => !p.historical)
             .reduce((sum, p) => sum + p.amount, 0);
     }
 
-    // يحدد شهر/سنة آخر دفعة فعلية (غير تاريخية أرشيفية) بناءً على تاريخها الحقيقي
-    function getLastLivePaymentMonthYear() {
-        const payments = getElevatorPayments().filter(p => !p.historical);
-        if (payments.length === 0) return null;
-        const last = payments.reduce((latest, p) => (p.timestamp > latest.timestamp ? p : latest), payments[0]);
-        const d = new Date(last.timestamp);
-        return { year: d.getFullYear(), monthIndex: d.getMonth() }; // monthIndex متوافق مع ترتيب MONTHS_ORDER (يناير = 0)
-    }
-
-    function getElevatorCumulativeNow() {
+    function getElevatorCumulativeNow(asOfKey = Infinity) {
         // القاعدة المعتمدة: أي شهر تُدفع فيه دفعة مصعد فعلية، يُعتبر هو وكل ما قبله مُسدَّدًا بالكامل
         // (بغض النظر عن مبلغ الدفعة أو أي ارتباط بتاريخ عقد)، والشهر التالي مباشرة يبدأ تراكم جديد من الصفر.
         // هذا مقصود ومختلف عن أي حساب مبني على "المبلغ المتراكم = المبلغ المدفوع"، لأن ذاك الأسلوب
         // يخفي وجود شهر جديد غير مسدد بعد الدفعة لو صادف إن مبلغ الدفعة يغطي بالضبط كل الأشهر المحفوظة.
-        const history = readHistory();
-        const lastPayment = getLastLivePaymentMonthYear();
-
-        if (!lastPayment) {
-            // ما فيه أي دفعة حية بعد — كل المتراكم منذ استخدام النظام يبقى مستحقًا
-            return Math.max(0, getElevatorTotalAccruedAllTime());
-        }
-
-        const unpaid = history.reduce((sum, item) => {
-            const y = item.year || new Date().getFullYear();
-            const mIdx = MONTHS_ORDER.indexOf(item.month);
-            const isAfterPayment = (y > lastPayment.year) || (y === lastPayment.year && mIdx > lastPayment.monthIndex);
-            if (isAfterPayment) return sum + ((item.breakdown && item.breakdown.elevator) || 0);
-            return sum;
+        const lastPaidKey = getElevatorPayments().filter(p => !p.historical && paymentKey(p) <= asOfKey)
+            .reduce((max, p) => Math.max(max, paymentKey(p)), -Infinity);
+        return readHistory().reduce((sum, item) => {
+            const key = planMonthKey(item);
+            return (key > lastPaidKey && key <= asOfKey) ? sum + ((item.breakdown && item.breakdown.elevator) || 0) : sum;
         }, 0);
-
-        return Math.max(0, unpaid);
     }
 
-    function getElevatorTotalAccruedAsOfYear(year) {
-        const history = readHistory();
-        return history
-            .filter(item => (item.year || new Date().getFullYear()) <= year)
-            .reduce((sum, item) => sum + ((item.breakdown && item.breakdown.elevator) || 0), 0);
-    }
-
-    function getElevatorTotalPaidAsOfYear(year) {
-        return getElevatorPayments()
-            .filter(p => !p.historical && p.year <= year)
-            .reduce((sum, p) => sum + p.amount, 0);
-    }
-
-    function getElevatorCumulativeAsOfYear(year) {
-        // رصيد الالتزام غير المسدد "كما كان في نهاية هذه السنة تحديدًا" — نفس قاعدة getElevatorCumulativeNow
-        // (أي دفعة فعلية تُصفّر كل ما قبل شهرها، والشهر التالي لها يبدأ تراكم جديد)، لكن مقصورة على السنة المطلوبة
-        // لمنع خصم نفس الدين المتراكم أكثر من مرة عند عرض تقارير سنوات متعددة.
-        const history = readHistory();
-        const paymentsUpToYear = getElevatorPayments().filter(p => !p.historical && p.year <= year);
-
-        if (paymentsUpToYear.length === 0) {
-            return Math.max(0, getElevatorTotalAccruedAsOfYear(year));
-        }
-
-        const lastPayment = paymentsUpToYear.reduce((latest, p) => (p.timestamp > latest.timestamp ? p : latest), paymentsUpToYear[0]);
-        const d = new Date(lastPayment.timestamp);
-        const lastYear = d.getFullYear();
-        const lastMonthIdx = d.getMonth();
-
-        const unpaid = history.reduce((sum, item) => {
-            const y = item.year || new Date().getFullYear();
-            if (y > year) return sum; // خارج نطاق السنة المطلوب عرضها
-            const mIdx = MONTHS_ORDER.indexOf(item.month);
-            const isAfterPayment = (y > lastYear) || (y === lastYear && mIdx > lastMonthIdx);
-            if (isAfterPayment) return sum + ((item.breakdown && item.breakdown.elevator) || 0);
-            return sum;
-        }, 0);
-
-        return Math.max(0, unpaid);
-    }
-
-    function getLastElevatorPaymentText() {
-        const payments = getElevatorPayments();
+    function getLastElevatorPaymentText(asOfKey = Infinity) {
+        const payments = getElevatorPayments().filter(p => paymentKey(p) <= asOfKey);
         if (payments.length === 0) return 'لا توجد دفعات سابقة';
         const last = payments.reduce((latest, p) => (p.timestamp > latest.timestamp ? p : latest), payments[0]);
         const dateStr = new Date(last.timestamp).toLocaleDateString('en-GB');
@@ -5814,6 +5855,9 @@
     }
 
     function buildReportHTML(item) {
+        // كل أرصدة التقرير حتى نهاية شهره فقط، فلا يتغير تقرير شهر قديم بتسجيل أشهر بعده
+        const asOf = planMonthKey(item), asOfYear = Math.floor(asOf / 12), asOfLabel = planKeyLabel(asOf);
+        const f = getFreeCashBreakdown(asOf), carried = getCarriedCash(asOfYear);
         let aptsRows = '';
         if (item.apts && item.apts.length) {
             item.apts.forEach((amt, idx) => {
@@ -5873,18 +5917,19 @@
 
                 ${(() => { const d = getReserveDrawFor(item.month, item.year); return d > 0 ? `<p style="color:#c62828; font-weight:bold; margin-top:15px;">⚠️ تم السحب من الطوارئ ${d.toFixed(2)} ر.س لتغطية المصاريف.</p>` : ''; })()}
 
-                <h3 style="margin-top:20px;">4. الوضع السنوي</h3>
+                <h3 style="margin-top:20px;">4. الوضع المالي حتى نهاية ${escapeHtml(asOfLabel)}</h3>
                 <table style="width:100%; border-collapse:collapse; font-size:13px;">
-                    <tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">💵 النقد المتوفر في الحساب لعام ${item.year || ''}<br><span style="font-size:11px; font-weight:normal; color:#666;">الرصيد الافتتاحي + فوائض الأشهر المعتمدة − دفعات المصعد المدفوعة فعليًا</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold;">${getAnnualTotalForYear(item.year).toFixed(2)} ر.س</td></tr>
-                    ${(() => { const f = getFreeCashBreakdown(getCumulativeCashThroughYear(item.year)); return `<tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">🟢 النقد الحر (المتاح للصرف بأمان)<br><span style="font-size:11px; font-weight:normal; color:#666;">النقد المتوفر − رصيد صندوق الطوارئ (${f.emergency.toFixed(2)}) − حصة المصعد المستحقة غير المدفوعة (${f.elevatorDue.toFixed(2)})</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold; color:${f.free < 0 ? '#c62828' : '#2e7d32'};">${f.free.toFixed(2)} ر.س</td></tr>`; })()}
-                    ${getPlanReservedNow() > 0 ? `<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; font-size:12px;">المتاح أعلاه بعد خصم محجوز خطة الصيانة: ${getPlanReservedNow().toFixed(2)} ر.س</td></tr>` : ''}
+                    ${Math.abs(carried) > 0.005 ? `<tr><td style="border:1px solid #ccc; padding:6px;">رصيد مرحّل من سنة ${asOfYear - 1}</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${carried.toFixed(2)} ر.س</td></tr>` : ''}
+                    <tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">💵 النقد المتوفر في الحساب<br><span style="font-size:11px; font-weight:normal; color:#666;">الرصيد الافتتاحي والمرحّل + فوائض الأشهر المعتمدة − دفعات المصعد والمهام المنفّذة</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold;">${f.cash.toFixed(2)} ر.س</td></tr>
+                    ${`<tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">🟢 النقد الحر (المتاح للصرف بأمان)<br><span style="font-size:11px; font-weight:normal; color:#666;">النقد المتوفر − رصيد صندوق الطوارئ (${f.emergency.toFixed(2)}) − حصة المصعد المستحقة غير المدفوعة (${f.elevatorDue.toFixed(2)})</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold; color:${f.free < 0 ? '#c62828' : '#2e7d32'};">${f.free.toFixed(2)} ر.س</td></tr>`}
+                    ${f.planReserved > 0 ? `<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; font-size:12px;">المتاح أعلاه بعد خصم محجوز خطة الصيانة: ${f.planReserved.toFixed(2)} ر.س</td></tr>` : ''}
                 </table>
 
                 <h3 style="margin-top:20px;">5. التزام صيانة المصعد</h3>
                 <table style="width:100%; border-collapse:collapse; font-size:13px;">
-                    <tr><td style="border:1px solid #ccc; padding:6px;">الحصة التراكمية الحالية (منذ آخر دفعة)</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${getElevatorCumulativeNow().toFixed(2)} ر.س</td></tr>
-                    <tr><td style="border:1px solid #ccc; padding:6px;">عدد الدفعات المسددة هذا العام</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${getElevatorPaymentsCountForYear(item.year)}</td></tr>
-                    <tr><td style="border:1px solid #ccc; padding:6px;">آخر دفعة مسجّلة</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${getLastElevatorPaymentText()}</td></tr>
+                    <tr><td style="border:1px solid #ccc; padding:6px;">الحصة التراكمية حتى نهاية الشهر (منذ آخر دفعة)</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${f.elevatorDue.toFixed(2)} ر.س</td></tr>
+                    <tr><td style="border:1px solid #ccc; padding:6px;">عدد الدفعات المسددة هذا العام</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${getElevatorPaymentsCountForYear(asOfYear, asOf)}</td></tr>
+                    <tr><td style="border:1px solid #ccc; padding:6px;">آخر دفعة مسجّلة</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${getLastElevatorPaymentText(asOf)}</td></tr>
                 </table>
 
                 ${planMonthHtml(item)}
@@ -6000,9 +6045,10 @@ ${planMonthText(item)}
         }
 
         const grossAnnual = getAnnualGrossForYear(year);
-        const netAnnual = getAnnualTotalForYear(year);
+        // الأرصدة حتى نهاية سنة التقرير فقط، شاملة المرحّل من السنوات السابقة
+        const f = getFreeCashBreakdown(yearEndKey(year)), carried = getCarriedCash(year);
         const openingBalance = getOpeningBalanceForYear(year);
-        const elevatorCumulative = getElevatorCumulativeNow();
+        const elevatorCumulative = f.elevatorDue;
         const paymentsCount = getElevatorPaymentsCountForYear(year);
         const otherExpensesAnnualTotal = yearRecords.reduce((sum, r) => sum + ((r.breakdown && r.breakdown.otherTotal) || 0), 0);
 
@@ -6044,9 +6090,10 @@ ${planMonthText(item)}
                 <h3 style="margin-top:20px;">2. الملخص السنوي النهائي</h3>
                 <table style="width:100%; border-collapse:collapse; font-size:13px;">
                     <tr><td style="border:1px solid #ccc; padding:6px;">إجمالي الفائض السنوي (شامل حصة المصعد)</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${grossAnnual.toFixed(2)} ر.س</td></tr>
-                    <tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">💵 النقد المتوفر في الحساب<br><span style="font-size:11px; font-weight:normal; color:#666;">الرصيد الافتتاحي + فوائض الأشهر المعتمدة − دفعات المصعد المدفوعة فعليًا</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold;">${netAnnual.toFixed(2)} ر.س</td></tr>
-                    ${(() => { const f = getFreeCashBreakdown(getCumulativeCashThroughYear(year)); return `<tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">🟢 النقد الحر (المتاح للصرف بأمان)<br><span style="font-size:11px; font-weight:normal; color:#666;">النقد المتوفر − رصيد صندوق الطوارئ (${f.emergency.toFixed(2)}) − حصة المصعد المستحقة غير المدفوعة (${f.elevatorDue.toFixed(2)})</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold; color:${f.free < 0 ? '#c62828' : '#2e7d32'};">${f.free.toFixed(2)} ر.س</td></tr>`; })()}
-                    ${getPlanReservedNow() > 0 ? `<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; font-size:12px;">المتاح أعلاه بعد خصم محجوز خطة الصيانة: ${getPlanReservedNow().toFixed(2)} ر.س</td></tr>` : ''}
+                    ${Math.abs(carried) > 0.005 ? `<tr><td style="border:1px solid #ccc; padding:6px;">رصيد مرحّل من سنة ${year - 1}</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${carried.toFixed(2)} ر.س</td></tr>` : ''}
+                    <tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">💵 النقد المتوفر في الحساب<br><span style="font-size:11px; font-weight:normal; color:#666;">الرصيد الافتتاحي والمرحّل + فوائض الأشهر المعتمدة − دفعات المصعد والمهام المنفّذة</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold;">${f.cash.toFixed(2)} ر.س</td></tr>
+                    ${`<tr><td style="border:1px solid #ccc; padding:6px; font-weight:bold;">🟢 النقد الحر (المتاح للصرف بأمان)<br><span style="font-size:11px; font-weight:normal; color:#666;">النقد المتوفر − رصيد صندوق الطوارئ (${f.emergency.toFixed(2)}) − حصة المصعد المستحقة غير المدفوعة (${f.elevatorDue.toFixed(2)})</span></td><td style="border:1px solid #ccc; padding:6px; direction:ltr; font-weight:bold; color:${f.free < 0 ? '#c62828' : '#2e7d32'};">${f.free.toFixed(2)} ر.س</td></tr>`}
+                    ${f.planReserved > 0 ? `<tr><td colspan="2" style="border:1px solid #ccc; padding:6px; font-size:12px;">المتاح أعلاه بعد خصم محجوز خطة الصيانة: ${f.planReserved.toFixed(2)} ر.س</td></tr>` : ''}
                     <tr><td style="border:1px solid #ccc; padding:6px;">إجمالي المصاريف الأخرى (غير طوارئ) لهذه السنة</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${otherExpensesAnnualTotal.toFixed(2)} ر.س</td></tr>
                 </table>
 
@@ -6079,7 +6126,7 @@ ${planMonthText(item)}
 
                 <h3 style="margin-top:20px;">3. التزام صيانة المصعد</h3>
                 <table style="width:100%; border-collapse:collapse; font-size:13px;">
-                    <tr><td style="border:1px solid #ccc; padding:6px;">الحصة التراكمية المستحقة حاليًا (كل السنوات)</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${elevatorCumulative.toFixed(2)} ر.س</td></tr>
+                    <tr><td style="border:1px solid #ccc; padding:6px;">الحصة التراكمية غير المدفوعة حتى نهاية ${year}</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${elevatorCumulative.toFixed(2)} ر.س</td></tr>
                     <tr><td style="border:1px solid #ccc; padding:6px;">عدد الدفعات المسددة هذا العام</td><td style="border:1px solid #ccc; padding:6px; direction:ltr;">${paymentsCount}</td></tr>
                 </table>
 
@@ -6110,9 +6157,10 @@ ${planMonthText(item)}
         if (yearRecords.length === 0) monthsLines = 'لا توجد أشهر معتمدة لهذه السنة.\n';
 
         const grossAnnual = getAnnualGrossForYear(year);
-        const netAnnual = getAnnualTotalForYear(year);
+        // الأرصدة حتى نهاية سنة التقرير فقط، شاملة المرحّل من السنوات السابقة
+        const f = getFreeCashBreakdown(yearEndKey(year)), carried = getCarriedCash(year);
         const openingBalance = getOpeningBalanceForYear(year);
-        const elevatorCumulative = getElevatorCumulativeNow();
+        const elevatorCumulative = f.elevatorDue;
         const paymentsCount = getElevatorPaymentsCountForYear(year);
         const otherExpensesAnnualTotal = yearRecords.reduce((sum, r) => sum + ((r.breakdown && r.breakdown.otherTotal) || 0), 0);
 
@@ -6136,8 +6184,8 @@ ${monthsLines}
 ${openingBalance !== 0 ? `💰 رصيد افتتاحي مُدرَج: ${openingBalance.toFixed(2)} ر.س\n` : ''}
 2) الملخص السنوي النهائي:
 إجمالي الفائض السنوي (شامل حصة المصعد): ${grossAnnual.toFixed(2)} ر.س
-💵 النقد المتوفر في الحساب: ${netAnnual.toFixed(2)} ر.س
-${(() => { const f = getFreeCashBreakdown(getCumulativeCashThroughYear(year)); return `🟢 النقد الحر (بعد استبعاد الطوارئ وحصة المصعد المستحقة): ${f.free.toFixed(2)} ر.س` + (f.planReserved > 0 ? ` — بعد خصم محجوز الصيانة ${f.planReserved.toFixed(2)} ر.س` : ''); })()}
+${Math.abs(carried) > 0.005 ? `رصيد مرحّل من سنة ${year - 1}: ${carried.toFixed(2)} ر.س\n` : ''}💵 النقد المتوفر في الحساب: ${f.cash.toFixed(2)} ر.س
+${(() => { return `🟢 النقد الحر (بعد استبعاد الطوارئ وحصة المصعد المستحقة): ${f.free.toFixed(2)} ر.س` + (f.planReserved > 0 ? ` — بعد خصم محجوز الصيانة ${f.planReserved.toFixed(2)} ر.س` : ''); })()}
 إجمالي المصاريف الأخرى (غير طوارئ) لهذه السنة: ${otherExpensesAnnualTotal.toFixed(2)} ر.س
 ${yearOtherItemsList.length ? `\n2.١) بيان تفصيلي كامل بجميع المصاريف الأخرى للسنة:\n${yearOtherItemsList.map(it => `- [${it.month}] ${it.name}: ${it.amount.toFixed(2)} ر.س`).join('\n')}\n` : ''}
 2.٢) قائمة الدخل السنوية (إجمالي كل بند على حدة):
@@ -6153,7 +6201,7 @@ ${yearOtherItemsList.length ? `\n2.١) بيان تفصيلي كامل بجميع
 = صافي الفائض (إيرادات − إجمالي المصاريف الفعلية): ${(totalRevenueYear - totalActualCashExpensesYear).toFixed(2)} ر.س
 
 3) التزام صيانة المصعد:
-الحصة التراكمية المستحقة حاليًا: ${elevatorCumulative.toFixed(2)} ر.س
+الحصة التراكمية غير المدفوعة حتى نهاية ${year}: ${elevatorCumulative.toFixed(2)} ر.س
 عدد الدفعات المسددة هذا العام: ${paymentsCount}
 
 ${planAnnualText(year)}
@@ -6550,7 +6598,7 @@ ${planAnnualText(year)}
 
         // تنبيه موعد الدفعة القادمة: مبني على الرصيد الفعلي المتراكم وصل قيمة الدفعة الربعية، مو على التقويم
         // العقد متفق على 4 دفعات بالسنة (كل 3 أشهر تقريبًا حسب التحصيل الفعلي، وليس بالتاريخ الثابت)
-        const selectedYear = getSelectedYear();
+        const selectedYear = new Date().getFullYear(); // الدفعة تُسجَّل على سنة دفعها الفعلية
         const paymentsThisYear = getElevatorPaymentsCountForYear(selectedYear);
         const nextPaymentNumber = Math.min(paymentsThisYear + 1, 4);
         const noticeEl = document.getElementById('elevator_payment_due_notice');
@@ -6835,7 +6883,7 @@ ${planAnnualText(year)}
         run(ctx, financial, risk, collection) {
             const hist = ctx.sorted;
             const latest = hist.length ? hist[hist.length - 1] : null;
-            const year = getSelectedYear();
+            const year = getHomeYear();
             const lines = [];
             lines.push(`📊 الملخص الإداري — ${getPropertyName()}`);
             if (latest) lines.push(`آخر شهر مسجّل: ${latest.month} ${latest.year || ''}`);
@@ -6844,7 +6892,7 @@ ${planAnnualText(year)}
             lines.push(`• الفائض السنوي الصافي (${year}): ${getAnnualTotalForYear(year).toFixed(0)} ر.س`);
             lines.push(`• رصيد صندوق الطوارئ: ${ctx.fund.balance.toFixed(0)} ر.س`);
             lines.push(`• التزام المصعد المتراكم: ${getElevatorCumulativeNow().toFixed(0)} ر.س`);
-            lines.push(`• النقد الحر (المتاح للصرف بأمان): ${getFreeCashBreakdown(getCumulativeCashThroughYear(getSelectedYear())).free.toFixed(0)} ر.س`);
+            lines.push(`• النقد الحر (المتاح للصرف بأمان): ${getFreeCashBreakdown().free.toFixed(0)} ر.س`);
             if (collection.unpaid && collection.unpaid.length) {
                 lines.push(`• شقق متأخرة: ${collection.unpaid.length} (${collection.unpaid.map(n => 'شقة ' + n).join('، ')})`);
             } else if (latest && getUnpaidAptNumbersFromRecord(latest) !== null) {
